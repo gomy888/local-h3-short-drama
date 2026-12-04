@@ -506,7 +506,10 @@ function run() {
 
       if (bad.length || warn.length) {
         const allLocated = perSeg.every((p) => p.located?.ok);
-        const monotonic = perSeg.every((p, i) => i === 0 || p.located.win[0][0] >= perSeg[i - 1].located.win[perSeg[i - 1].located.win.length - 1][1] - 0.6);
+        // 单调性检查只在「每句都定位到了」时才有意义：
+        // 有句子定位不到时它的 win 是空数组，取末元素会崩。
+        const monotonic = allLocated && perSeg.every((p, i) =>
+          i === 0 || p.located.win[0][0] >= perSeg[i - 1].located.win[perSeg[i - 1].located.win.length - 1][1] - 0.6);
         const manual = String(table[s.segment]?.method || '').includes('manual');
         if (allLocated && monotonic && !bad.length) {
           const ws = [];
