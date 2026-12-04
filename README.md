@@ -230,8 +230,23 @@ in a guilty, hushed tone, at a slow, careful pace whispers: <d>[Chinese] 减肥�
 锚到音效上时起点照样落在突发区间内 → 判据判 PASS。
 **构造器与判据共用同一个错误信号源 = 结构性假通过**
 （实测 ep01 8 条字幕 4 条错位，最严重一条早 9.2 秒，旧判据却报「起点 8/8 落在人声 ✓」）。
-权威判据见 `scripts/subtitle-anchor.mjs`（ASR 内容核验 + 软 VAD 开口落点），
-软 VAD 见 `scripts/soft-vad.py`；详见 `references/incidents.md` 2.10。
+权威判据见 `scripts/subtitle-anchor.mjs`（v2：内容 / 定位 / 开口落点三层证据），
+软 VAD 见 `scripts/soft-vad.py`；详见 `references/incidents.md` 2.10 / 2.13 / 2.14。
+
+判据 v2 补的两件事，都是这轮实测踩出来的：
+
+- **相似度按拼音音节比，不按字符比**。ASR 会把同音字听成别的字——实测 ep01 E01-06 的
+  「已录屏。」被听成「一路平安」，读音完全一样、字符全不同，字符级相似度 0，
+  **正确的字幕被判成错位**。拼音级一比就是 1.0（`scripts/pinyin.py`，需 `pip install pypinyin`）。
+- **ASR 判读不了的短句判 WARN，不判 PASS 也不判 FAIL**。「儿砸！」「不——」这类 2 字喊声
+  会被 ASR 听成英文或空，这时只剩「开口落点」这一个弱证据，如实标出来让人来听。
+
+```bash
+node scripts/subtitle-anchor.mjs --selftest     # 判据自检：内置 7 条已知缺陷样本
+node scripts/subtitle-anchor.mjs --shots "<shots.json>" --shots-dir "<成片根>" \
+     --subtitles "<字幕根>" --ep 1 2 3 \
+     --asr-cmd "node scripts/asr-mcode.mjs %s" --asr-cache "<缓存.json>"
+```
 
 **注意 ASR 的可靠性边界**：整镜 ASR 可靠，**短切片 ASR 不稳定**（会返回无意义文本）。
 做定位要用滑窗取并集，做验证要用整镜或长窗，不要拿单片结论当证据。
@@ -247,7 +262,9 @@ in a guilty, hushed tone, at a slow, careful pace whispers: <d>[Chinese] 减肥�
 | `scripts/mix-bgm.py` | 混非画内配乐（BGM）：**VAD 人声区间驱动** duck + 响度归一，并自证**没有压住人声** |
 | `scripts/vad.py` | 人声活动检测：16 kHz 单声道 → RMS + 频谱平坦度 + 高频占比 + 超出本地噪声底的分贝数，输出真实人声区间。`--scores` 额外给出每个突发的 `medF0` / `stab` / `score`（区分「说话」与「撞击音效」） |
 | `scripts/soft-vad.py` | **软 VAD**：门限比 `vad.py` 灵敏，轻声/低声线台词也能抓全；每段给出时长 / RMS / 中位F0 / **F0 稳定性**（稳定性 ≥0.5 才是人说话，门声脚步只有 0.2—0.4）。语速必须在它的语音区间上量 |
-| `scripts/subtitle-anchor.mjs` | **字幕锚点权威判据**（ASR 后端可插拔）：ASR 内容核验 + 软 VAD 开口落点两条独立证据；错位的镜自动实测逐句落点并写出锚点表。治「构造器与判据共用同一套 VAD」的假通过 |
+| `scripts/pinyin.py` | 字符 → 拼音（无声调）映射，供判据做**同音容忍**（ASR 把「已录屏」听成「一路平安」时，字符级相似度为 0、拼音级为 1）。需 `pip install pypinyin`，没装时判据退回字符级并打印告警 |
+| `scripts/asr-mcode.mjs` | ASR 后端（MCode connector `listen_audio`）：上传音频 → 转写 → 输出 JSON。作为 `subtitle-anchor.mjs --asr-cmd` 的模板使用 |
+| `scripts/subtitle-anchor.mjs` | **字幕锚点权威判据 v2**（ASR 后端可插拔）：① 内容（拼音音节级相似度，容忍同音误识）② 定位（从音频实测这句的落点，抓「整体偏早偏晚」）③ 开口落点（短喊声判据不了时给弱证据 WARN）。错位的镜自动实测逐句落点并写出锚点表（人工锚点不覆盖）。`--selftest` 内置已知缺陷样本 |
 | `scripts/voice-check.mjs` | 对白声线判据：音色跨镜漂移 / 同镜双说话人 / 语调与语速矛盾。`--selftest` 自带阳性对照 |
 | `scripts/voice-rate.py` | 从**字幕时间轴**实测每镜实际语速（字/秒），对目标档位判定 |
 | `scripts/voice-prompt.mjs` | 声线短语生成 + 提示词注入（纯函数，字段缺失时逐字不变）。支持 `toneOnly` 与同镜逐句语气 |
@@ -264,6 +281,7 @@ python scripts/voice-rate.py "<第01集.srt>" "<shots.json>" --profile "<voice-p
 node   scripts/voice-check.mjs "<shots.json>" --profile "<voice-profile.json>"
 node   scripts/voice-check.mjs --selftest
 node   scripts/voice-prompt.selftest.mjs
+node   scripts/subtitle-anchor.mjs --selftest
 python scripts/vad.py --scores "<成片/第01集/E01-04_E01-04_00001_.mp4>"
 node   scripts/q-peek.mjs 8
 node   scripts/verify-line-fingerprint.mjs "<shots.json>" "<lines.json>"
@@ -317,7 +335,7 @@ local-h3-short-drama/
 │   ├── consistency.md          L1 资产内部 / L2 资产↔单镜 / L3 跨镜 / L4 声线 四层一致性复核
 │   ├── verification.md         判据目录 + 盲区矩阵 + 自证方式 + 静默失效 + 「判据不能与被验证对象共用信号源」
 │   └── incidents.md            三个项目的事故台账（现象→原因→处置）
-└── scripts/                    13 个确定性工具，全部可独立运行
+└── scripts/                    15 个确定性工具，全部可独立运行
 ```
 
 ---

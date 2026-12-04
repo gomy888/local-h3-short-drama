@@ -1,4 +1,5 @@
-// 字幕锚点独立判据 + 锚点表生成
+#!/usr/bin/env node
+// 字幕锚点独立判据 v2 + 锚点表生成
 //
 // 为什么需要它（这是本项目踩过最贵的一个坑）：
 //   常规做法是「字幕起点落在 VAD 语音段上就算对」。但 VAD 只看能量/谐波，
@@ -8,28 +9,39 @@
 //   于是**构造器与判据共用同一个错误信号源 = 结构性假通过**。
 //   实测《我们家超吵》ep01：8 条字幕里 4 条错位，最严重的一条早 9.2 秒。
 //
-// 本判据的两条独立证据：
-//   ① ASR：把字幕窗口切出来转写，与台词做字符级 LCS 相似度 ≥ 0.5 → 通过
-//   ② 开口落点：字幕起点 ±1.0s 内必须有**稳定语音突发**
-//      用 soft-vad.py：F0 稳定性 ≥ 0.30 的才算「说话」，
-//      这一条专门把门声/脚步/撞击筛掉（它们 F0 抖得厉害）
-//   判定顺序：①通过 → 过；②ASR 说不出话（[No speech]/空）→ 无法判读，退到开口落点；
-//            ③ASR 读出别的东西 → 窗口指的台词不对 → 错位。
-//   （不能只看②：环境音里稳定的人声也会满足开口落点）
+// v2 的判定链（三层证据，逐层降级，任何一层都独立于字幕生成器的 VAD）：
+//   ① 内容证据（强）：把字幕窗口里**真正的语音突发**切出来转写，
+//      与台词做**拼音音节级** LCS 相似度 ≥ 0.55 → 通过。
+//      为什么用拼音：ASR 会把同音字听成别的字——实测 E01-06「已录屏。」
+//      被听成「一路平」「一路平安」，字符级相似度 0 → 正确的字幕被误判成错位。
+//      拼音级比较后 yi-lu-ping vs yi-lu-ping = 1.0。
+//   ② 定位证据（强）：**不看当前字幕**，从音频把这句台词的实测落点找出来
+//      （整镜 ASR 确认「这句在本镜」→ 逐突发 ASR 定位 → 相邻命中合并），
+//      然后看字幕起点是否落在落点起点附近（±0.45s）且盖住整句。
+//      这条专门抓「字幕整体偏早/偏晚」——构造器与判据共用信号源时抓不到的那种。
+//   ③ 开口落点（弱）：ASR 根本判读不了时用（实测「儿砸！」「不——」这类
+//      2 字喊声 ASR 会返回英文或 [No speech]），
+//      字幕起点 ±0.4s 内有稳定语音突发 → 判 **WARN（弱证据，需人工确认）**，
+//      没有 → FAIL。
 //
-// 锚点怎么来（关键：**一律从音频实测**，不看当前字幕）：
+// 为什么锚点一律从音频实测：
 //   判据如果拿当前字幕当输入，就会读自己上一次的输出 → 反馈回路
 //   （实测 E02-08：第二句被上一轮锚点挤到第一句后面 0.8 秒，判据却判它 PASS）。
-//   所以：本镜只要有一句错位，就把**每一句**的真实落点都实测一遍，
-//   写成按句多窗口的锚点表；有一句定位不到就不写锚点，维持原行为。
 //
-// ASR 后端可插拔：--asr-cmd "<命令模板>"，模板里的 %s 换成音频路径，
-//   命令输出转写文本。用法示例（项目侧的 connector 调用）：
-//   --asr-cmd "mcode-tools connector call connector__matrix__listen_audio --args-file %s"
+// 写盘安全（v2 修的坑）：
+//   旧版会把多句的镜写成**重叠的窗口表**（实测 E01-09 被写成 4 个窗口，
+//   句 1 的窗口被并进句 2）→ 锚点表被污染。v2 规则：
+//     · 一句一窗口组，按句单调不重叠；定位不到任何一句就不写这一镜；
+//     · 人工锚点（method 含 manual）不覆盖，除非 --force；
+//     · 写盘前打印 diff。
 //
 // 用法：
 //   node subtitle-anchor.mjs --shots <shots.json> --shots-dir <成片根目录> \
-//        --subtitles <字幕根目录> --ep 1 2 3 [--asr-cmd "<模板>"] [--write] [--anchors <锚点表>]
+//        --subtitles <字幕根目录> --ep 1 2 3 [--asr-cmd "<模板>"] [--asr-cache <文件>] \
+//        [--write] [--force] [--selftest] [--anchors <锚点表>]
+//   --asr-cmd 模板里的 %s 换成音频路径，命令输出转写文本（JSON 或纯文本）。
+//   例：--asr-cmd "node <skill>/scripts/asr-mcode.mjs %s"
+//   --selftest：用内置的已知缺陷样本验证判据还能不能抓出来（不依赖外部音频）。
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, execSync, spawnSync } from 'node:child_process';
@@ -37,6 +49,7 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SOFT_VAD = path.join(HERE, 'soft-vad.py');
+const PINYIN = path.join(HERE, 'pinyin.py');
 
 function arg(name, def = null) {
   const i = process.argv.indexOf('--' + name);
@@ -51,27 +64,82 @@ const SHOTS_DIR = arg('shots-dir');
 const SUB_DIR = arg('subtitles');
 const EPS = String(arg('ep', '')).split(/[,\s]+/).filter(Boolean).map(Number);
 const ASR_CMD = arg('asr-cmd');
+const ASR_CACHE = arg('asr-cache');
 const WRITE = flag('write');
+const FORCE = flag('force');
+const SELFTEST = flag('selftest');
 const ANCHORS = arg('anchors', path.join(path.dirname(SHOTS || '.'), 'subtitle-anchors.json'));
-const PY = process.env.PYTHON || 'python';
+const PY = arg('python', process.env.PYTHON || 'python');
 
-if (!SHOTS || !SHOTS_DIR || !SUB_DIR || !EPS.length) {
-  console.error('用法：node subtitle-anchor.mjs --shots <shots.json> --shots-dir <成片根> --subtitles <字幕根> --ep 1 2 3 [--asr-cmd "<模板>"] [--write]');
-  process.exit(2);
-}
+// ---- 判据阈值（改动请同步 references/verification.md）----
+const SIM_CONTENT = 0.55;   // 内容证据：拼音音节级 LCS 相似度
+const SIM_LOCATE = 0.45;   // 定位证据：整镜/突发命中阈值
+const SIM_ASSIGN = 0.45;   // 按句分配落点时的命中阈值
+const ONSET_TOL = 0.40;    // 开口落点容差（秒）
+const START_TOL = 0.45;    // 字幕起点 vs 实测落点起点容差（秒）
+const END_TOL = 0.20;      // 字幕结尾 vs 实测落点结尾容差（秒）
+const BURST_MIN_DUR = 0.18;
+const BURST_MIN_STAB = 0.30;
+const PAD = 0.25;          // 突发切窗的前后余量（秒）
 
+// ---------- 文本工具 ----------
 const norm = (s) => String(s || '').replace(/[\s，。！？、；：""''（）—…,.!?"'()\-~·]/g, '');
-function lcs(a, b) {
+const CJK = /[\u4e00-\u9fff]/;
+function lcsLen(a, b) {
   const m = a.length, n = b.length;
+  if (!m || !n) return 0;
   const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
   for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++)
     dp[i][j] = a[i - 1] === b[j - 1] ? dp[i - 1][j - 1] + 1 : Math.max(dp[i - 1][j], dp[i][j - 1]);
   return dp[m][n];
 }
-const sim = (a, b) => (a.length ? +(lcs(a, b) / Math.max(a.length, 1)).toFixed(3) : 0);
-// ASR 出来是中文 → 是人声；出来是英文/空 → 多半不是人声（中文剧场景）
-const hasCJK = (s) => /[\u4e00-\u9fff]/.test(String(s || ''));
+const hasCJK = (s) => CJK.test(String(s || ''));
 
+// ---------- 拼音映射（懒加载，批量问 python）----------
+const PINYIN_MAP = new Map();
+let PINYIN_OK = null;
+let PINYIN_ERR = '';
+function loadPinyin(chars) {
+  const want = [...new Set(chars)].filter((c) => CJK.test(c) && !PINYIN_MAP.has(c));
+  if (!want.length) return;
+  if (PINYIN_OK === false) return;
+  try {
+    const r = spawnSync(PY, [PINYIN], {
+      input: JSON.stringify({ chars: want }),
+      encoding: 'utf8',
+      maxBuffer: 1 << 26,
+    });
+    const j = JSON.parse(r.stdout || '{}');
+    if (j.ok) {
+      PINYIN_OK = true;
+      for (const [k, v] of Object.entries(j.map || {})) PINYIN_MAP.set(k, v);
+    } else {
+      PINYIN_OK = false;
+      PINYIN_ERR = j.error || 'unknown';
+      console.warn(`⚠ 拼音不可用（${PINYIN_ERR}）→ 退回字符级相似度，同音字会被误判。pip install pypinyin`);
+    }
+  } catch (e) {
+    PINYIN_OK = false;
+    PINYIN_ERR = e.message;
+    console.warn(`⚠ 拼音不可用（${PINYIN_ERR}）→ 退回字符级相似度。`);
+  }
+}
+function syllables(text) {
+  const s = norm(text);
+  loadPinyin([...s]);
+  const out = [];
+  for (const ch of s) out.push(CJK.test(ch) ? (PINYIN_MAP.get(ch) || ch) : ch);
+  return out;
+}
+// 拼音音节级相似度（两边都只取中文音节；分母取较长者 → 防止「窗口里只有半句」蒙混过关）
+function simPy(line, asr) {
+  const a = syllables(line).filter((x) => CJK.test(x) || /[a-z0-9]/i.test(x));
+  const b = syllables(asr).filter((x) => CJK.test(x) || /[a-z0-9]/i.test(x));
+  if (!a.length || !b.length) return 0;
+  return +(lcsLen(a, b) / Math.max(a.length, b.length)).toFixed(3);
+}
+
+// ---------- ffmpeg / 音频 ----------
 const FF = (() => {
   const site = 'F:/ComfyUI-Intel/ComfyUI-intel-aki-v1.1/python_embeded/Lib/site-packages/imageio_ffmpeg/binaries';
   if (fs.existsSync(site)) for (const f of fs.readdirSync(site)) if (/^ffmpeg.*\.exe$/i.test(f)) return path.join(site, f);
@@ -94,23 +162,37 @@ function softVad(file) {
   return out;
 }
 
-function asr(file) {
+// ---------- ASR（带缓存）----------
+const CACHE = ASR_CACHE ? (fs.existsSync(ASR_CACHE) ? JSON.parse(fs.readFileSync(ASR_CACHE, 'utf8')) : {}) : null;
+let cacheDirty = false;
+function saveCache() {
+  if (!CACHE || !cacheDirty) return;
+  try { fs.writeFileSync(ASR_CACHE, JSON.stringify(CACHE, null, 1), 'utf8'); } catch { /* noop */ }
+  cacheDirty = false;
+}
+function asrText(file) {
   if (!ASR_CMD) return '';
   try {
     const cmd = String(ASR_CMD).replace('%s', file);
     const out = execSync(cmd, { encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'pipe'] });
     try {
       const j = JSON.parse(out);
-      return (j.transcription ?? j.results?.[0]?.description ?? j.text ?? '').trim();
+      return String(j.transcription ?? j.results?.[0]?.description ?? j.text ?? '').trim();
     } catch { return out.trim(); }
   } catch { return ''; }
+}
+function asrOf(file, key) {
+  if (CACHE && CACHE[key] !== undefined && CACHE[key] !== '') return CACHE[key];
+  const t = asrText(file);
+  if (t && CACHE) { CACHE[key] = t; cacheDirty = true; }
+  return t;
 }
 
 function parseSrt(file) {
   const txt = fs.readFileSync(file, 'utf8').replace(/\r/g, '');
   const out = [];
   for (const b of txt.split(/\n\n+/)) {
-    const m = b.match(/(\d+):(\d+):(\d+\.\d+)\s*-->\s*(\d+):(\d+):(\d+\.\d+)\s*\n([\s\S]*)/);
+    const m = b.match(/(\d+):(\d+):([\d.]+)\s*-->\s*(\d+):(\d+):([\d.]+)\s*\n([\s\S]*)/);
     if (!m) continue;
     const t = (h, mi, s) => +h * 3600 + +mi * 60 + +s;
     out.push({ start: t(m[1], m[2], m[3]), end: t(m[4], m[5], m[6]), text: m[7].trim() });
@@ -139,136 +221,316 @@ function splitLong(text, maxChars = 15) {
   return out;
 }
 
-const all = JSON.parse(fs.readFileSync(SHOTS, 'utf8'));
-const table = fs.existsSync(ANCHORS) ? JSON.parse(fs.readFileSync(ANCHORS, 'utf8')) : {};
-const tmp = path.join(path.dirname(ANCHORS), '.subtitle-anchor-tmp');
-fs.mkdirSync(tmp, { recursive: true });
-
-let failTotal = 0;
-for (const ep of EPS) {
-  const key = String(ep).padStart(2, '0');
-  const epDir = path.join(SHOTS_DIR, `第${key}集`);
-  const srtFile = path.join(SUB_DIR, `第${key}集.srt`);
-  if (!fs.existsSync(srtFile)) { console.log(`⚠ 第${key}集没有字幕文件：${srtFile}`); continue; }
-  const srt = parseSrt(srtFile);
-  const segs = all.filter((s) => s.segment.startsWith(`E${key}-`));
-  console.log(`\n=== 第${key}集 ===`);
-  for (const s of segs) {
-    const lines = [...s.prompt.matchAll(/<d>\[Chinese\]\s*([\s\S]*?)<\/d>/g)].map((m) => m[1].trim());
-    if (!lines.length) continue;
-    const entries = lines.flatMap((l) => splitLong(l));
-    const files = fs.readdirSync(epDir).filter((f) => f.startsWith(s.segment + '_') && f.endsWith('.mp4')).sort();
-    if (!files.length) { console.log(`  ${s.segment} ✗ 成片里没有这一镜`); continue; }
-    const file = path.join(epDir, files[0]);
-    const shotIdx = segs.findIndex((x) => x.segment === s.segment);
-    const shotStart = shotIdx * 10;
-    const mine = srt.filter((e) => e.start >= shotStart - 0.01 && e.start < shotStart + 10);
-
-    const speech = softVad(file).filter((b) => b.dur >= 0.18 && b.stab >= 0.30);
-    const groups = [];
-    for (const b of speech) {
-      if (groups.length && b.s - groups[groups.length - 1].e <= 1.5) groups[groups.length - 1].e = b.e;
-      else groups.push({ s: b.s, e: b.e });
-    }
-
-    // 搜这句台词的真实落点：话语组 → 逐段 ASR 细化
-    const searchWindow = (i, text) => {
-      let best = null;
-      for (const g of groups) {
-        for (const pad of [0.3, 0.9]) {
-          const st = Math.max(0, g.s - pad), en = Math.min(10, g.e + pad);
-          const a = asr(cut(file, st, en, path.join(tmp, `${s.segment}-${i}-g${st.toFixed(2)}-${en.toFixed(2)}.mp3`)));
-          const v = sim(norm(text), norm(a));
-          if (!best || v > best.v) best = { v, a, g };
-          if (v >= 0.6) break;
-        }
-        if (best && best.v >= 0.6) break;
-      }
-      if (best && best.v >= 0.45) {
-        // 话语组可能把「门声/窃笑 + 台词」并在一起（实测 E01-06 0.17—5.54 里真正的台词只有 4.12—5.03）
-        // → 逐段 ASR，只留下确实含这句台词的段；再把紧挨着命中段的短段（<1.2s）收进来
-        //   （短片段 ASR 常整段失真：实测 E01-02 0.5 秒的「一根，」被听成「Ecken」）。
-        const g = best.g;
-        const inGroup = speech.filter((b) => b.s >= g.s - 0.01 && b.e <= g.e + 0.01);
-        const keep = [];
-        for (const b of inGroup) {
-          const st = Math.max(0, b.s - 0.3), en = Math.min(10, b.e + 0.3);
-          const a = asr(cut(file, st, en, path.join(tmp, `${s.segment}-${i}-seg${b.s}.mp3`)));
-          const v = sim(norm(text), norm(a));
-          // ① 相似度够 → 就是这句；② ASR 出来是中文 → 是人声（哪怕听错字）
-          //    ASR 出来是英文/空 → 多半不是人声（实测 E03-03 撞击被听成「Pond's」）
-          const ok = v >= 0.45 || (hasCJK(a) && b.dur >= 0.3);
-          if (ok) keep.push([+b.s.toFixed(2), +b.e.toFixed(2)]);
-        }
-        const merged = [];
-        for (const [a, b] of (keep.length ? keep : [[+g.s.toFixed(2), +g.e.toFixed(2)]]).sort((x, y) => x[0] - y[0])) {
-          if (merged.length && a - merged[merged.length - 1][1] <= 0.6) merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], b);
-          else merged.push([a, b]);
-        }
-        for (const b of inGroup) {
-          const seg = [+b.s.toFixed(2), +b.e.toFixed(2)];
-          if (b.dur >= 1.2) continue;   // 长段靠 ASR 判定，不靠相邻性兜底
-          if (merged.some(([a, e]) => b.e >= a - 0.6 && b.s <= e + 0.6)) {
-            if (!merged.some(([a, e]) => a <= seg[0] && seg[1] <= e)) merged.push(seg);
-          }
-        }
-        return { win: merged.sort((x, y) => x[0] - y[0]), sim: best.v, asr: best.a };
-      }
-      // 兜底：整镜 ASR 确认台词在不在，再做 2s 滑窗搜索
-      const fullAsr = asr(cut(file, 0, 10, path.join(tmp, `${s.segment}-${i}-full.mp3`)));
-      if (sim(norm(text), norm(fullAsr)) >= 0.45) {
-        let hit = null;
-        for (let t = 0; t + 2.0 <= 10.001; t += 1.0) {
-          const a = asr(cut(file, t, t + 2.0, path.join(tmp, `${s.segment}-${i}-sw${t}.mp3`)));
-          const v = sim(norm(text), norm(a));
-          if (!hit || v > hit.v) hit = { v, a, t };
-        }
-        if (hit && hit.v >= 0.45) return { win: [[+hit.t.toFixed(2), +Math.min(10, hit.t + 2).toFixed(2)]], sim: hit.v, asr: hit.a };
-      }
-      return null;
+// ================= 判定核心（纯函数，自检直接调它） =================
+// entry:  {start, end}  镜内局部时间
+// line:   台词
+// content:{sim, asr}    字幕窗口里「真正的语音」的转写与相似度
+// located:{ok, win, mode, asr, sim}  从音频实测出来的这句的落点
+// onset:  起点 ±ONSET_TOL 内最近的稳定语音突发（没有则 null）
+function decideEntry(entry, line, content, located, onset) {
+  // ① 内容证据
+  if (content && content.sim >= SIM_CONTENT)
+    return { verdict: 'PASS', reason: `内容核验命中（拼音相似度 ${content.sim}）` };
+  // ② 定位证据
+  if (located && located.ok && located.win.length) {
+    const L0 = located.win[0][0];
+    const L1 = located.win[located.win.length - 1][1];
+    const slack = located.mode === 'slide' ? 1.2 : START_TOL;
+    const startOk = entry.start >= L0 - slack && entry.start <= L0 + START_TOL;
+    const endOk = entry.end >= L1 - END_TOL;
+    if (startOk && endOk)
+      return { verdict: 'PASS', reason: `起点对齐实测落点 ${L0.toFixed(2)}—${L1.toFixed(2)}` };
+    if (located.mode === 'slide')
+      return { verdict: 'WARN', reason: `落点只能粗定位到 ${L0.toFixed(2)}—${L1.toFixed(2)}（${entry.start.toFixed(2)}—${entry.end.toFixed(2)}），需人工确认` };
+    return {
+      verdict: 'FAIL',
+      reason: `字幕 ${entry.start.toFixed(2)}—${entry.end.toFixed(2)} 未对齐实测落点 ${L0.toFixed(2)}—${L1.toFixed(2)}`
+        + (startOk ? '' : `（起点偏 ${(entry.start - L0).toFixed(2)}s）`)
+        + (endOk ? '' : `（结尾早 ${(entry.end - L1).toFixed(2)}s）`),
     };
-
-    const failedEntries = [];
-    for (let i = 0; i < entries.length; i++) {
-      const text = entries[i];
-      const cur = mine[i];
-      if (!cur) { console.log(`  ${s.segment} 句${i + 1} – 字幕里没有这一句`); continue; }
-      const cs = cur.start - shotStart, ce = cur.end - shotStart;
-      const curAsr = asr(cut(file, cs, ce, path.join(tmp, `${s.segment}-${i}-cur.mp3`)));
-      const sc = sim(norm(text), norm(curAsr));
-      const onsetOk = speech.some((b) => Math.abs(b.s - cs) <= 1.0);
-      const blank = !curAsr || /no speech|没有说话|无语音/i.test(curAsr);
-      const pass = sc >= 0.5 || (blank && onsetOk);
-      if (pass) {
-        console.log(`  ✓ ${s.segment} 句${i + 1} ${cs.toFixed(2)}—${ce.toFixed(2)} sim=${sc} 「${text}」`);
-        continue;
-      }
-      failTotal++;
-      failedEntries.push(i);
-      console.log(`  ✗ ${s.segment} 句${i + 1} ${cs.toFixed(2)}—${ce.toFixed(2)} sim=${sc} 「${text}」`);
-      console.log(`      字幕窗 ASR: ${curAsr}`);
-    }
-    // 本镜只要有一句错位就写锚点；锚点里的每个窗口都**从音频实测**（不看当前字幕），
-    // 否则判据会读自己上一次的输出 → 反馈回路（实测 E02-08 第二句被挤到第一句后面 0.8 秒）。
-    if (failedEntries.length) {
-      const win = [];
-      const missing = [];
-      for (let i = 0; i < entries.length; i++) {
-        const found = searchWindow(i, entries[i]);
-        if (found) { win.push(...found.win); console.log(`      ⇢ ${s.segment} 句${i + 1} 实测落点 ${found.win.map(([a, b]) => `${a}—${b}`).join(' / ')}（sim=${found.sim} 「${found.asr}」）`); }
-        else missing.push(i + 1);
-      }
-      if (missing.length) {
-        console.log(`      ✗ ${s.segment} 有 ${missing.length} 句定位不到 → 本镜不写锚点，维持原锚点（需人工复核）`);
-      } else {
-        const ws = win.sort((a, b) => a[0] - b[0]);
-        table[s.segment] = { windows: ws, start: ws[0][0], end: ws[ws.length - 1][1], method: 'asr-soft-vad', note: 'ASR 验证过的真实语音窗口（逐句实测）' };
-        console.log(`  ⇢ ${s.segment} 写入锚点 ${JSON.stringify(ws)}`);
-      }
-    }
   }
+  // ③ ASR 读出了别的中文 → 窗口指的台词不对
+  if (content && hasCJK(content.asr))
+    return { verdict: 'FAIL', reason: `窗口里是别的中文：「${content.asr}」（本句「${line}」相似度 ${content.sim}）` };
+  // ④ ASR 判读不了 → 开口落点弱证据
+  if (onset)
+    return { verdict: 'WARN', reason: `ASR 不可判读（短句/喊声），仅有开口落点弱证据（突发 ${onset.s.toFixed(2)}—${onset.e.toFixed(2)} F0稳定 ${(onset.stab * 100).toFixed(0)}%）` };
+  return { verdict: 'FAIL', reason: 'ASR 不可判读，且字幕起点附近没有稳定语音突发' };
 }
-if (WRITE) fs.writeFileSync(ANCHORS, JSON.stringify(table, null, 1), 'utf8');
-fs.rmSync(tmp, { recursive: true, force: true });
-console.log(`\n错位 ${failTotal} 条 ｜ ${WRITE ? '已写入' : '试跑（未写入）'} → ${ANCHORS}`);
-process.exit(failTotal ? 1 : 0);
+
+// ================= 自检：已知缺陷样本 =================
+// 每条 = 已知缺陷/正常形态 + 期望判定。判据抓不出已知缺陷 → 判据作废。
+const SELFTEST_CASES = [
+  {
+    name: '已知缺陷·字幕早 9.2 秒（E01-04 实测：真句在 9.07s，旧字幕锚在 0.0s）',
+    expect: 'FAIL',
+    run: () => decideEntry(
+      { start: 0.0, end: 2.2 }, '好吃吗？',
+      { sim: 0, asr: '' },
+      { ok: true, win: [[9.07, 9.7]], mode: 'burst' },
+      { s: 0.01, e: 1.23, stab: 0.59 },
+    ),
+  },
+  {
+    name: '同音误识·正确的字幕被判通过（E01-06「已录屏。」被 ASR 听成「一路平安」）',
+    expect: 'PASS',
+    run: () => decideEntry(
+      { start: 4.07, end: 5.66 }, '已录屏。',
+      { sim: simPy('已录屏。', '一路平安'), asr: '一路平安' },
+      { ok: true, win: [[4.12, 5.03]], mode: 'burst' },
+      { s: 4.12, e: 5.03, stab: 0.79 },
+    ),
+  },
+  {
+    name: '短喊声·ASR 判读不了但落点正确（E01-09「儿砸！」）',
+    expect: 'WARN',
+    run: () => decideEntry(
+      { start: 5.05, end: 5.65 }, '儿砸！',
+      { sim: 0, asr: 'Help me!' },
+      { ok: false, win: [], mode: 'burst' },
+      { s: 5.10, e: 5.31, stab: 1.0 },
+    ),
+  },
+  {
+    name: '已知缺陷·字幕整体偏早且被环境音锚住（E01-09 旧锚 0.01—0.94 / 0.94—7.94）',
+    expect: 'FAIL',
+    run: () => decideEntry(
+      { start: 0.943, end: 7.943 }, '泡面没白吃啊，这叫负重训练！',
+      { sim: 0.5, asr: '泡面没白吃啊' },
+      { ok: true, win: [[5.62, 9.88]], mode: 'burst' },
+      { s: 5.62, e: 7.45, stab: 0.8 },
+    ),
+  },
+  {
+    name: '已知缺陷·窗口里是别的中文台词（读到「我回来了」而不是本句）',
+    expect: 'FAIL',
+    run: () => decideEntry(
+      { start: 3.0, end: 5.0 }, '好吃吗？',
+      { sim: 0, asr: '我回来了' },
+      { ok: false, win: [], mode: 'burst' },
+      { s: 3.8, e: 4.2, stab: 1.0 },
+    ),
+  },
+  {
+    name: '正常·字幕落在实测落点上（E01-04 修正后）',
+    expect: 'PASS',
+    run: () => decideEntry(
+      { start: 9.02, end: 9.82 }, '好吃吗？',
+      { sim: simPy('好吃吗？', '好吃吗'), asr: '好吃吗' },
+      { ok: true, win: [[9.07, 9.7]], mode: 'burst' },
+      { s: 9.07, e: 9.7, stab: 0.74 },
+    ),
+  },
+  {
+    name: '正常·第二句落在自己的实测落点上（E01-09 修正后）',
+    expect: 'PASS',
+    run: () => decideEntry(
+      { start: 5.65, end: 10.0 }, '泡面没白吃啊，这叫负重训练！',
+      { sim: simPy('泡面没白吃啊，这叫负重训练！', '泡面没白吃啊，这叫负重训练！'), asr: '泡面没白吃啊，这叫负重训练！' },
+      { ok: true, win: [[5.62, 9.88]], mode: 'burst' },
+      { s: 5.62, e: 9.88, stab: 0.8 },
+    ),
+  },
+];
+
+function runSelftest() {
+  console.log('=== 字幕锚点判据自检（已知缺陷样本）===');
+  let bad = 0;
+  // 相似度函数自检：NaN 会让所有条目变成「窗口里是别的中文」，必须当场发现
+  const SIM_PROBES = [
+    ['已录屏。', '一路平安', 0.55],           // 同音：拼音级必须命中
+    ['减肥第七天，就吃一根面……', '减肥第七天 就吃一根面', 0.55],  // 全同：必须命中
+    ['好吃吗？', '好吃吗', 0.55],
+    ['儿砸！', 'Help me!', 0],                // 短喊声：ASR 判读不了，必须是 0 而不是 NaN
+  ];
+  for (const [line, asr, min] of SIM_PROBES) {
+    const v = simPy(line, asr);
+    const ok = Number.isFinite(v) && v >= min;
+    if (!ok) bad++;
+    console.log(`  ${ok ? '✓' : '✗'} 相似度「${line}」↔「${asr}」= ${v}（期望 ≥ ${min} 且非 NaN）`);
+  }
+  for (const c of SELFTEST_CASES) {
+    let r;
+    try { r = c.run(); } catch (e) { r = { verdict: 'ERROR', reason: e.message }; }
+    const ok = r.verdict === c.expect;
+    if (!ok) bad++;
+    console.log(`  ${ok ? '✓' : '✗'} [期望 ${c.expect} / 实得 ${r.verdict}] ${c.name}`);
+    if (!ok) console.log(`      ${r.reason || ''}`);
+  }
+  console.log(`\n${bad ? '✗ 自检未通过：' + bad + ' 条' : '✓ 自检通过：判据仍能抓出已知缺陷'}`);
+  if (PINYIN_OK === false) console.log('  ⚠ 拼音不可用 → 同音用例可能误判（pip install pypinyin）');
+  return bad === 0;
+}
+
+// ================= 主流程 =================
+function run() {
+  if (!SHOTS || !SHOTS_DIR || !SUB_DIR || !EPS.length) {
+    console.error('用法：node subtitle-anchor.mjs --shots <shots.json> --shots-dir <成片根> --subtitles <字幕根> --ep 1 2 3 [--asr-cmd "<模板>"] [--write]');
+    process.exit(2);
+  }
+  const all = JSON.parse(fs.readFileSync(SHOTS, 'utf8'));
+  const table = fs.existsSync(ANCHORS) ? JSON.parse(fs.readFileSync(ANCHORS, 'utf8')) : {};
+  const tmp = path.join(path.dirname(ANCHORS), '.subtitle-anchor-tmp');
+  fs.mkdirSync(tmp, { recursive: true });
+  const T = (n) => path.join(tmp, n);
+
+  let failTotal = 0, warnTotal = 0, passTotal = 0;
+  const fixes = [];
+
+  for (const ep of EPS) {
+    const key = String(ep).padStart(2, '0');
+    const epDir = path.join(SHOTS_DIR, `第${key}集`);
+    const srtFile = path.join(SUB_DIR, `第${key}集.srt`);
+    if (!fs.existsSync(srtFile)) { console.log(`⚠ 第${key}集没有字幕文件：${srtFile}`); continue; }
+    const srt = parseSrt(srtFile);
+    const segs = all.filter((s) => s.segment.startsWith(`E${key}-`));
+    console.log(`\n=== 第${key}集 ===`);
+
+    for (const s of segs) {
+      const lines = [...s.prompt.matchAll(/<d>\[Chinese\]\s*([\s\S]*?)<\/d>/g)].map((m) => m[1].trim());
+      if (!lines.length) continue;
+      const entries = lines.flatMap((l) => splitLong(l));
+      const files = fs.readdirSync(epDir).filter((f) => f.startsWith(s.segment + '_') && f.endsWith('.mp4')).sort();
+      if (!files.length) { console.log(`  ${s.segment} ✗ 成片里没有这一镜`); continue; }
+      const file = path.join(epDir, files[0]);
+      const shotIdx = segs.findIndex((x) => x.segment === s.segment);
+      const shotStart = shotIdx * 10;
+      const mine = srt.filter((e) => e.start >= shotStart - 0.01 && e.start < shotStart + 10);
+
+      // 软 VAD → 稳定语音突发
+      const bursts = softVad(file).filter((b) => b.dur >= BURST_MIN_DUR && b.stab >= BURST_MIN_STAB);
+
+      // 逐突发 ASR（与句无关，只切一次）
+      const burstAsr = bursts.map((b) => {
+        const st = Math.max(0, b.s - PAD), en = Math.min(10, b.e + PAD);
+        const t = asrOf(cut(file, st, en, T(`${s.segment}-b${st.toFixed(2)}-${en.toFixed(2)}.mp3`)),
+          `${path.basename(file)}|b${st.toFixed(2)}-${en.toFixed(2)}`);
+        return { ...b, asr: t };
+      });
+
+      // 整镜 ASR
+      const fullAsr = asrOf(cut(file, 0, 10, T(`${s.segment}-full.mp3`)), `${path.basename(file)}|full`);
+
+      // 按句单调分配实测落点
+      const located = entries.map(() => ({ ok: false, win: [], mode: 'burst' }));
+      {
+        let gi = 0;
+        for (let j = 0; j < entries.length; j++) {
+          const line = entries[j];
+          const fullSim = simPy(line, fullAsr);
+          if (fullSim < SIM_LOCATE) { located[j] = { ok: false, win: [], mode: 'burst', reason: `整镜 ASR 未命中本句（sim=${fullSim}）` }; continue; }
+          const hits = [];
+          for (let k = gi; k < burstAsr.length; k++) {
+            const b = burstAsr[k];
+            const v = simPy(line, b.asr);
+            if (v >= SIM_ASSIGN) hits.push({ s: b.s, e: b.e, v, mode: 'burst' });
+          }
+          if (!hits.length) {
+            // 2s 滑窗兜底（粗定位）
+            let best = null;
+            for (let t = 0; t + 2.0 <= 10.001; t += 0.5) {
+              const a = asrOf(cut(file, t, t + 2.0, T(`${s.segment}-sw${t}.toFixed(1)}.mp3`)), `${path.basename(file)}|sw${t.toFixed(1)}`);
+              const v = simPy(line, a);
+              if (!best || v > best.v) best = { v, a, t };
+            }
+            if (best && best.v >= SIM_ASSIGN) {
+              const st = Math.max(0, best.t), en = Math.min(10, best.t + 2.0);
+              hits.push({ s: st, e: en, v: best.v, mode: 'slide' });
+            }
+          }
+          if (!hits.length) { located[j] = { ok: false, win: [], mode: 'burst', reason: '整镜命中但逐突发/滑窗定位不到' }; continue; }
+          // 相邻命中合并
+          const win = [];
+          for (const h of hits.sort((a, b) => a.s - b.s)) {
+            if (win.length && h.s - win[win.length - 1][1] <= 0.6) win[win.length - 1][1] = Math.max(win[win.length - 1][1], h.e);
+            else win.push([h.s, h.e]);
+          }
+          located[j] = { ok: true, win, mode: hits[0].mode, sim: fullSim, asr: fullAsr };
+          gi = Math.max(gi, burstAsr.findIndex((b) => b.s >= win[0][0] - 0.01) + 1);
+        }
+      }
+
+      // 逐条判定
+      const perSeg = [];
+      for (let j = 0; j < entries.length; j++) {
+        const line = entries[j];
+        const cur = mine[j];
+        if (!cur) {
+          console.log(`  ✗ ${s.segment} 句${j + 1} 字幕里没有这一句 「${line}」`);
+          perSeg.push({ j, verdict: 'FAIL', reason: '字幕里没有这一句' });
+          continue;
+        }
+        const cs = cur.start - shotStart;
+        const ce = cur.end - shotStart;
+        // 内容证据：只切「窗口里真正的语音突发」，不切整段（整段会把环境音带进来）
+        const inside = bursts.filter((b) => b.e > cs - 0.1 && b.s < ce + 0.1);
+        const cutSt = inside.length ? Math.max(0, Math.min(...inside.map((b) => b.s)) - 0.15) : cs;
+        const cutEn = inside.length ? Math.min(10, Math.max(...inside.map((b) => b.e)) + 0.15) : ce;
+        const cAsr = asrOf(cut(file, cutSt, cutEn, T(`${s.segment}-e${j}.mp3`)), `${path.basename(file)}|e${j}-${cutSt.toFixed(2)}-${cutEn.toFixed(2)}`);
+        const content = { sim: simPy(line, cAsr), asr: cAsr };
+        const onset = bursts.find((b) => Math.abs(b.s - cs) <= ONSET_TOL) || null;
+        const r = decideEntry({ start: cs, end: ce }, line, content, located[j], onset);
+        perSeg.push({ j, ...r, cs, ce, content, located: located[j] });
+        const tag = r.verdict === 'PASS' ? '✓' : r.verdict === 'WARN' ? '!' : '✗';
+        console.log(`  ${tag} ${s.segment} 句${j + 1} ${cs.toFixed(2)}—${ce.toFixed(2)} sim=${content.sim} 「${line}」 → ${r.verdict}：${r.reason}`);
+        if (r.verdict !== 'PASS') console.log(`      内容切片 ASR: ${cAsr || '(空)'}`);
+      }
+
+      // 汇总 + 是否写锚点
+      const bad = perSeg.filter((p) => p.verdict === 'FAIL');
+      const warn = perSeg.filter((p) => p.verdict === 'WARN');
+      passTotal += perSeg.filter((p) => p.verdict === 'PASS').length;
+      warnTotal += warn.length;
+      failTotal += bad.length;
+
+      if (bad.length || warn.length) {
+        const allLocated = perSeg.every((p) => p.located?.ok);
+        const monotonic = perSeg.every((p, i) => i === 0 || p.located.win[0][0] >= perSeg[i - 1].located.win[perSeg[i - 1].located.win.length - 1][1] - 0.6);
+        const manual = String(table[s.segment]?.method || '').includes('manual');
+        if (allLocated && monotonic && !bad.length) {
+          const ws = [];
+          for (const p of perSeg) for (const w of p.located.win) {
+            if (ws.length && w[0] - ws[ws.length - 1][1] <= 0.6) ws[ws.length - 1][1] = Math.max(ws[ws.length - 1][1], w[1]);
+            else ws.push([+w[0].toFixed(2), +w[1].toFixed(2)]);
+          }
+          if (manual && !FORCE) {
+            console.log(`      ⓘ ${s.segment} 有人工锚点，跳过自动写入（--force 可覆盖）`);
+          } else if (WRITE) {
+            table[s.segment] = {
+              windows: ws,
+              start: ws[0][0],
+              end: ws[ws.length - 1][1],
+              method: 'asr-soft-vad',
+              note: 'ASR 验证过的真实语音窗口（逐句实测，拼音级相似度）',
+            };
+            fixes.push({ seg: s.segment, ws });
+            console.log(`  ⇢ ${s.segment} 写入锚点 ${JSON.stringify(ws)}`);
+          }
+        } else if (bad.length) {
+          console.log(`      ⓘ ${s.segment} 有 ${bad.length} 条 FAIL / ${warn.length} 条 WARN → 本镜不写锚点，维持原锚点（需人工复核）`);
+        }
+      }
+    }
+    console.log(`  小结：${passTotal} 通过 / ${warnTotal} 弱证据 / ${failTotal} 错位`);
+  }
+
+  if (WRITE) {
+    if (fixes.length) {
+      console.log(`\n锚点表变更（${fixes.length} 镜）：`);
+      for (const f of fixes) console.log(`  ${f.seg}: ${JSON.stringify(f.ws)}`);
+    }
+    fs.writeFileSync(ANCHORS, JSON.stringify(table, null, 1), 'utf8');
+    console.log(`\n${WRITE ? '已写入' : '试跑（未写入）'} → ${ANCHORS}`);
+  } else {
+    console.log(`\n试跑（未写入） → ${ANCHORS}`);
+  }
+  saveCache();
+  console.log(`\n总计：${passTotal} 通过 / ${warnTotal} 弱证据(需人工确认) / ${failTotal} 错位`);
+  return failTotal === 0;
+}
+
+if (SELFTEST) {
+  const ok = runSelftest();
+  process.exit(ok ? 0 : 1);
+}
+process.exit(run() ? 0 : 1);
