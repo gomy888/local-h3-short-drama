@@ -78,6 +78,37 @@ ref 数量上限：本机 `MiniMaxH3AudioConditioningT8` 的 `ref_images` 是 CO
 **台词零改动**：`<d>` 里是剧本原文，只去掉 ASCII 双引号。舞台提示（括号动作、笑声位）不进 `<d>`，
 只进分镜 MD 的 `note`。
 
+## 对白声线 · 语调 · 语速
+
+官方 H3 §4.4 明确：说话人出场时要用 **pitch / timbre / speaking rate / accent / delivery**
+建立稳定身份，且这些描述**全部写在 `<d>` 外**。
+
+声线短语紧跟在说话人名后面：
+
+```
+<英文交付短语>, (S1) <说话人> <声线短语> <动词>: <d>[Chinese] 台词</d>
+```
+
+```
+... (S1) the father in the green checkered shirt with a low, slightly husky adult male voice,
+in a guilty, hushed tone, at a slow, careful pace whispers: <d>[Chinese] 减肥第七天，就吃一根面……</d>
+```
+
+**三层分离**（这是选型的关键）：
+
+| 层 | 内容 | 谁定 | 可否逐镜改 |
+|---|---|---|---|
+| 音色 / 音高 | `a low, slightly husky adult male voice` | 角色声线档案 | **不可**，改了就是串声线 |
+| 语调 tone / 语速 pace | `in a guilty, hushed tone` / `at a slow, careful pace` | 按场景逐镜选 | 可 |
+| 动词 | `whispers` / `shouts` / `calls out` | 按场景 | 可，且必须与 tone 一致 |
+
+场景 → 语调/语速选型决策表（16 类场景）、角色声线档案 schema、
+语速档位与字/秒的对应、判据与实测结果，全部见 **references/voice-tone.md**。
+
+**同镜内同一个人只能有一个 `(S#)`**：一次生成里出现两个说话人，模型可能给同一个人两条嗓子。
+（我们家超吵实测 6 镜中招：E01-09、E02-05、E02-08、E03-08、E06-08、E09-09。）
+跨镜的 `(S#)` 是否稳定，取决于是一次多镜生成还是逐镜独立生成——本管线是逐镜独立，跨镜不影响模型。
+
 ## Layout 行（禁拼版 + 禁人物拓扑）
 
 ```

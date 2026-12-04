@@ -37,11 +37,12 @@
 
 ```
 回收 → 去字 → 修音（无台词镜去呓语）→ 片头参考图残留检测 → 合并+烧字幕
-     → 单集验收 → 多宫格伪影扫描 → 字幕-语音同步
+     → 混配乐（非画内 BGM）→ 单集验收 → 多宫格伪影扫描 → 字幕-语音同步
 ```
 
 - **去字必须在修音之前**：去字用原片覆盖成片，会把修音结果冲掉。
 - **修音必须在合并之前**：合并后是一条音轨，拆不回去。
+- **配乐必须在验收之前**：混在验收之后，验收量的是没配乐的版本、交付的是配乐的版本，判据失效。
 
 ### 2. 判据要打在观众真正看到的那一份文件上
 
@@ -157,6 +158,41 @@ Camera movement: The camera pushes in with small amplitude at slow speed toward 
 prompt 按官方规范写：**只写配器/速度/节奏/动态，不写抽象情绪词**。
 详见 `references/bgm.md`。
 
+### 10. 语音 · 语调 · 语速：按场景选，按角色锁
+
+官方 H3 §4.4 把 **pitch（音高）/ timbre（音色）/ speaking rate（语速）/ accent（口音）/ delivery（表达姿态）**
+列为「建立稳定说话人身份」的标准要素，且这些描述**全部写在 `<d>` 外**。
+
+**三层分离**是选型的关键：
+
+| 层 | 内容 | 谁定 | 可否逐镜改 |
+|---|---|---|---|
+| 音色 / 音高 | `a low, slightly husky adult male voice` | 角色声线档案 | **不可**，改了就是串声线 |
+| 语调 tone / 语速 pace | `in a guilty, hushed tone` / `at a slow, careful pace` | 按场景逐镜选 | 可 |
+| 动词 | `whispers` / `shouts` / `calls out` | 按场景 | 可，必须与 tone 一致 |
+
+```
+... (S1) the father in the green checkered shirt with a low, slightly husky adult male voice,
+in a guilty, hushed tone, at a slow, careful pace whispers: <d>[Chinese] 减肥第七天，就吃一根面……</d>
+```
+
+**场景 → 语调/语速选型决策表（16 类场景）**、角色声线档案 schema、
+语速档位与字/秒的对应、注入代码与实测结果，见 `references/voice-tone.md`。
+
+**语速写死在提示词层，后期改不了**——后期变速会连带毁掉字幕同步。写错只能重渲。
+
+两条实测结论：
+
+- **同镜内同一个人只能有一个 `(S#)`**：一次生成里出现两个说话人，模型可能给同一个人两条嗓子。
+  《我们家超吵》81 镜实测 6 镜中招（E01-09 / E02-05 / E02-08 / E03-08 / E06-08 / E09-09）。
+  修法只改这 6 镜，重渲 ≈ 70 分钟。
+- **跨镜的 `(S#)` 不固定在本管线不是缺陷**：官方那条规则针对「一次生成多镜」，
+  而本管线是逐镜独立生成，模型根本看不到别的镜。
+
+判据：`scripts/voice-check.mjs`（声线漂移 / 同镜双 ID / 语调矛盾，含阳性对照自检）
+与 `scripts/voice-rate.py`（从字幕时间轴实测每镜字/秒，对目标档位）。
+注入用 `scripts/voice-prompt.mjs`，**字段缺失时提示词逐字不变**（已对 81 镜实测）。
+
 ---
 
 ## 脚本
@@ -166,6 +202,9 @@ prompt 按官方规范写：**只写配器/速度/节奏/动态，不写抽象�
 | `scripts/shot-grid.py` | 把一集所有分镜各抽 N 帧拼成一张总表。**唯一能抓人物拓扑缺陷的手段** |
 | `scripts/identity-grid.py` | 按角色聚合成跨镜身份对照表（角色卡 + 该角色出现的各镜帧）。查**同一角色跨镜是不是同一个人** |
 | `scripts/mix-bgm.py` | 混非画内配乐（BGM）：侧链 duck + 响度归一，并自证**没有压住人声** |
+| `scripts/voice-check.mjs` | 对白声线判据：音色跨镜漂移 / 同镜双说话人 / 语调与语速矛盾。`--selftest` 自带阳性对照 |
+| `scripts/voice-rate.py` | 从**字幕时间轴**实测每镜实际语速（字/秒），对目标档位判定 |
+| `scripts/voice-prompt.mjs` | 声线短语生成 + 提示词注入（纯函数，字段缺失时逐字不变） |
 | `scripts/q-peek.mjs` | 按 `number` 排序查看队列，确认插队是否生效（`/queue` 返回的是 heap 数组，不排序） |
 | `scripts/verify-line-fingerprint.mjs` | 台词逐字指纹锁：比对分镜 `<d>` 与原始台词表。builder 的「不重不漏」不校验逐字 |
 | `scripts/h3-node-check.mjs` | 读 `/object_info/<class>` 列出 H3 节点真实必填/可选字段与动态输入名 |
@@ -174,6 +213,9 @@ prompt 按官方规范写：**只写配器/速度/节奏/动态，不写抽象�
 python scripts/shot-grid.py "<成片/第01集>" "<out.png>" 2 2 0.42
 python scripts/identity-grid.py "<成片/第01集>" "<shots.json>" "<资产图/角色卡>" "<out.png>"
 python scripts/mix-bgm.py "<合集字幕版.mp4>" "<bgm.mp3>" "<out.mp4>" --srt "<第01集.srt>"
+python scripts/voice-rate.py "<第01集.srt>" "<shots.json>" --profile "<voice-profile.json>"
+node   scripts/voice-check.mjs "<shots.json>" --profile "<voice-profile.json>"
+node   scripts/voice-check.mjs --selftest
 node   scripts/q-peek.mjs 8
 node   scripts/verify-line-fingerprint.mjs "<shots.json>" "<lines.json>"
 node   scripts/h3-node-check.mjs
@@ -212,17 +254,18 @@ cp -r . <your-repo>/.minimax/skills/local-h3-short-drama/
 
 ```
 local-h3-short-drama/
-├── SKILL.md                    触发面 + 10 步流程 + 四条红线 + 故障表 + Windows 适配
+├── SKILL.md                    触发面 + 10 步流程 + 五条红线 + 故障表 + Windows 适配
 ├── references/
 │   ├── pipeline.md             阶段脚本清单、移植改写表、无人值守值守任务写法
-│   ├── prompt-spec.md          提示词解剖、refs 绑定规则、Cast/Layout、台词容量、运镜与光线写法
+│   ├── prompt-spec.md          提示词解剖、refs 绑定规则、Cast/Layout、台词容量、运镜与光线写法、声线写法
 │   ├── camera-light.md         官方运镜三维度 + 叙事功能选型表 + 光线词库 + 实战样例
+│   ├── voice-tone.md           官方语音五维度 + 场景语调语速选型表 + 声线档案 + 判据
 │   ├── bgm.md                  非画内配乐：生成、混音规范、人声清晰度判据
 │   ├── assets.md               角色卡/场景图/道具图出图规范 + 表 schema + 改一处同步四处
-│   ├── consistency.md          L1 资产内部 / L2 资产↔单镜 / L3 跨镜 三层一致性复核
+│   ├── consistency.md          L1 资产内部 / L2 资产↔单镜 / L3 跨镜 / L4 声线 四层一致性复核
 │   ├── verification.md         判据目录 + 盲区矩阵 + 自证方式 + 静默失效
 │   └── incidents.md            三个项目的事故台账（现象→原因→处置）
-└── scripts/                    6 个确定性工具，全部可独立运行
+└── scripts/                    9 个确定性工具，全部可独立运行
 ```
 
 ---
