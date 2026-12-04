@@ -90,6 +90,36 @@ ComfyUI `/prompt` 支持显式负数 `number`，队列是小顶堆，负数排�
 亮度判断必须看数值——图像显示端会提亮暗图，肉眼不可靠。
 还要**母版与字幕版各测一次**：实测字幕版过曝 0.1665%、母版 0.0518%，差值全是烧录字幕的白色像素。
 
+### 7. 出图规范与一致性复核
+
+**资产图有三类，底子完全不同**：角色卡纯白底、场景图是完整环境照、道具图浅色底。
+（把场景图也做成白底，H3 会渲出空背景。）
+
+三类资产的提示词模板、字段顺序、负面词策略、场景拆变体判据、道具绑不绑的判据，
+以及「角色换了衣服要同步的四处」（角色卡 → 短称映射 → `Cast:` 行 → `act` 点名），
+都在 `references/assets.md`。
+
+**一致性分三层**，前两层容易漏：
+
+| 层 | 查什么 | 手段 |
+|---|---|---|
+| L1 资产内部 | 三类资产之间打不打架 | 资产图逐张目视 |
+| L2 资产 ↔ 单镜 | 这一镜的人像不像那张卡 | 角色卡 + 关键帧并排看 |
+| **L3 跨镜** | **同一角色在不同镜里是不是同一个人** | `scripts/identity-grid.py` |
+
+L3 是原来漏掉的一层。E01-04 的父亲在那一镜里「像个人」，但和角色卡完全不是一个人
+（渲成高瘦黑发绿衫白围裙，卡里是圆脸寸头绿白格子衫矮壮）——
+原五件事全是单镜视角，五件全绿也照样穿帮。
+
+`identity-grid.py` 把同一角色的各镜帧摆成一行，一眼就能看出漂没漂：
+
+```bash
+python scripts/identity-grid.py "<成片/第01集>" "<shots.json>" "<资产图/角色卡>" "<out.png>"
+```
+
+一致性复核的主体仍然是目视活，脚本的职责是把要比的东西摆到一张图上，不是替你下结论。
+完整的 L1/L2/L3 复核方法见 `references/consistency.md`。
+
 ---
 
 ## 脚本
@@ -97,12 +127,14 @@ ComfyUI `/prompt` 支持显式负数 `number`，队列是小顶堆，负数排�
 | 脚本 | 作用 |
 |---|---|
 | `scripts/shot-grid.py` | 把一集所有分镜各抽 N 帧拼成一张总表。**唯一能抓人物拓扑缺陷的手段** |
+| `scripts/identity-grid.py` | 按角色聚合成跨镜身份对照表（角色卡 + 该角色出现的各镜帧）。查**同一角色跨镜是不是同一个人** |
 | `scripts/q-peek.mjs` | 按 `number` 排序查看队列，确认插队是否生效（`/queue` 返回的是 heap 数组，不排序） |
 | `scripts/verify-line-fingerprint.mjs` | 台词逐字指纹锁：比对分镜 `<d>` 与原始台词表。builder 的「不重不漏」不校验逐字 |
 | `scripts/h3-node-check.mjs` | 读 `/object_info/<class>` 列出 H3 节点真实必填/可选字段与动态输入名 |
 
 ```bash
 python scripts/shot-grid.py "<成片/第01集>" "<out.png>" 2 2 0.42
+python scripts/identity-grid.py "<成片/第01集>" "<shots.json>" "<资产图/角色卡>" "<out.png>"
 node   scripts/q-peek.mjs 8
 node   scripts/verify-line-fingerprint.mjs "<shots.json>" "<lines.json>"
 node   scripts/h3-node-check.mjs
@@ -128,7 +160,7 @@ cp -r . <your-repo>/.minimax/skills/local-h3-short-drama/
 
 | 位置 | 改成 |
 |---|---|
-| `scripts/shot-grid.py` 的 `FF` | 你的 ffmpeg 路径（或设环境变量 `FFMPEG`） |
+| `scripts/shot-grid.py` / `scripts/identity-grid.py` 的 `FF` | 你的 ffmpeg 路径（或设环境变量 `FFMPEG`） |
 | `scripts/h3-node-check.mjs`、`scripts/q-peek.mjs` | 传参 `[API=http://127.0.0.1:8188]` |
 | `SKILL.md` 的「环境坐标」表 | 你的 ComfyUI / Python / ffmpeg 路径 |
 
@@ -145,9 +177,11 @@ local-h3-short-drama/
 ├── references/
 │   ├── pipeline.md             阶段脚本清单、移植改写表、无人值守值守任务写法
 │   ├── prompt-spec.md          提示词解剖、refs 绑定规则、Cast/Layout、台词容量
+│   ├── assets.md               角色卡/场景图/道具图出图规范 + 表 schema + 改一处同步四处
+│   ├── consistency.md          L1 资产内部 / L2 资产↔单镜 / L3 跨镜 三层一致性复核
 │   ├── verification.md         判据目录 + 盲区矩阵 + 自证方式 + 静默失效
 │   └── incidents.md            三个项目的事故台账（现象→原因→处置）
-└── scripts/                    4 个确定性工具，全部可独立运行
+└── scripts/                    5 个确定性工具，全部可独立运行
 ```
 
 ---

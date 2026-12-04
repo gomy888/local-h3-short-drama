@@ -111,6 +111,8 @@ Each of them has one head and one body, each of them appears once, and nobody el
 | char_王秀兰 | the grandmother in the bright red track jacket |
 | char_王老师 | the teacher in the pink blouse and grey cardigan |
 
+短称规则（服装 + 身份、不含名字、不能是裸指代、换衣服要同步四处）见 **references/assets.md**。
+
 ## 角色指代：逐个点名，不要裸指代
 
 同一镜里出现两个以上角色时，`act` 段里**不要**写裸指代 `the woman` / `the man` / `the boy`，

@@ -14,6 +14,9 @@
 角色卡/场景图/道具图分三个子目录。场景图的 `<场景id>_xxx.png` 命名会被 `submit-video.mjs`
 按前缀匹配（`f.startsWith(sid + '_')`），改名前缀会匹配不到。
 
+三类资产的出图模板、字段顺序、负面词策略、场景拆变体判据、道具绑不绑的判据见
+**references/assets.md**；角色换了衣服要同步的四处也在该文件末尾。
+
 ## 阶段二：分镜数据
 
 | 脚本 | 职责 |
@@ -62,6 +65,7 @@ refs 归一化顺序恒为 **角色 → 道具 → 场景**（场景恒在最后
 | 脚本 | 职责 |
 |---|---|
 | `scripts/shot-grid.py` | 把一集所有分镜拼成一张目视总表（唯一能抓人物拓扑缺陷的手段） |
+| `scripts/identity-grid.py` | 按角色聚合成跨镜身份对照表（角色卡 + 该角色出现的各镜帧），查「同一角色跨镜是不是同一人」 |
 | `scripts/q-peek.mjs` | 按 number 排序查看队列，确认插队是否生效 |
 | `scripts/verify-line-fingerprint.mjs` | 台词逐字指纹锁：比对分镜 `<d>` 与原始台词表，退出码非 0 即不可提交 |
 | `scripts/h3-node-check.mjs` | 读 `/object_info/<class>` 列出 H3 节点真实必填/可选字段与动态输入名 |
