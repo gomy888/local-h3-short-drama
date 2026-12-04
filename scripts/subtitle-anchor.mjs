@@ -249,12 +249,16 @@ function decideEntry(entry, line, content, located, onset) {
         + (endOk ? '' : `（结尾早 ${(entry.end - L1).toFixed(2)}s）`),
     };
   }
-  // ③ ASR 读出了别的中文 → 窗口指的台词不对
-  if (content && hasCJK(content.asr))
-    return { verdict: 'FAIL', reason: `窗口里是别的中文：「${content.asr}」（本句「${line}」相似度 ${content.sim}）` };
-  // ④ ASR 判读不了 → 开口落点弱证据
+  // ③ 起点落在稳定语音突发上 → 这条字幕确实压在一句人声上。
+  //    ASR 判读不了（短喊声）或读到的是**邻句渗进来的字**时，
+  //    只能给弱证据，不能判 FAIL —— 短句的显示窗会蹭到下一句开头几十毫秒，
+  //    而 ASR 只要有 1 秒上下文就会把邻句读出来（实测 E01-09「儿砸！」的窗口
+  //    蹭到「泡面没白吃啊」的 0.03 秒，ASR 就读成了「泡面没白吃啊」）。
   if (onset)
-    return { verdict: 'WARN', reason: `ASR 不可判读（短句/喊声），仅有开口落点弱证据（突发 ${onset.s.toFixed(2)}—${onset.e.toFixed(2)} F0稳定 ${(onset.stab * 100).toFixed(0)}%）` };
+    return { verdict: 'WARN', reason: `ASR 不可判读（短句/喊声，或窗口里是邻句渗入的字），仅有开口落点弱证据（突发 ${onset.s.toFixed(2)}—${onset.e.toFixed(2)} F0稳定 ${(onset.stab * 100).toFixed(0)}%）` };
+  // ④ 起点附近根本没有语音突发 → 字幕压在一段非语音上
+  if (content && hasCJK(content.asr))
+    return { verdict: 'FAIL', reason: `窗口里是别的中文：「${content.asr}」（本句「${line}」相似度 ${content.sim}），且字幕起点不在任何语音突发上` };
   return { verdict: 'FAIL', reason: 'ASR 不可判读，且字幕起点附近没有稳定语音突发' };
 }
 
@@ -302,13 +306,23 @@ const SELFTEST_CASES = [
     ),
   },
   {
-    name: '已知缺陷·窗口里是别的中文台词（读到「我回来了」而不是本句）',
+    name: '已知缺陷·字幕起点不在任何语音突发上（窗口里读出别的中文）',
     expect: 'FAIL',
     run: () => decideEntry(
       { start: 3.0, end: 5.0 }, '好吃吗？',
       { sim: 0, asr: '我回来了' },
       { ok: false, win: [], mode: 'burst' },
-      { s: 3.8, e: 4.2, stab: 1.0 },
+      null,
+    ),
+  },
+  {
+    name: '短喊声·显示窗蹭到下一句开头，ASR 读成了邻句（E01-09「儿砸！」）',
+    expect: 'WARN',
+    run: () => decideEntry(
+      { start: 5.05, end: 5.65 }, '儿砸！',
+      { sim: 0, asr: '泡面没白吃啊' },     // 邻句渗进来的字
+      { ok: false, win: [], mode: 'burst' },
+      { s: 5.10, e: 5.31, stab: 1.0 },     // 但起点确实压在喊声上
     ),
   },
   {
@@ -463,7 +477,14 @@ function run() {
         const cs = cur.start - shotStart;
         const ce = cur.end - shotStart;
         // 内容证据：只切「窗口里真正的语音突发」，不切整段（整段会把环境音带进来）
-        const inside = bursts.filter((b) => b.e > cs - 0.1 && b.s < ce + 0.1);
+        // 并且**只收大部分落在窗口里的突发**：短句的显示窗常常蹭到下一句开头几十毫秒，
+        // 蹭进去就会被 ASR 读成下一句（实测 E01-09 蹭了 0.03 秒 → 读成「泡面没白吃啊」）。
+        const overlapBursts = bursts.filter((b) => Math.min(b.e, ce) - Math.max(b.s, cs) > 0.05);
+        const strong = overlapBursts.filter((b) => {
+          const ov = Math.min(b.e, ce) - Math.max(b.s, cs);
+          return ov >= 0.15 && (ov >= 0.35 * b.dur || b.s >= cs);
+        });
+        const inside = strong.length ? strong : overlapBursts;
         const cutSt = inside.length ? Math.max(0, Math.min(...inside.map((b) => b.s)) - 0.15) : cs;
         const cutEn = inside.length ? Math.min(10, Math.max(...inside.map((b) => b.e)) + 0.15) : ce;
         const cAsr = asrOf(cut(file, cutSt, cutEn, T(`${s.segment}-e${j}.mp3`)), `${path.basename(file)}|e${j}-${cutSt.toFixed(2)}-${cutEn.toFixed(2)}`);
