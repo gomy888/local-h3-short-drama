@@ -225,6 +225,14 @@ in a guilty, hushed tone, at a slow, careful pace whispers: <d>[Chinese] 减肥�
 让「像不像连续说话」可量化；字幕落点再按**台词内容**定位（滑窗 ASR 求命中并集），
 结果固化进项目侧锚点表供后期链离线读取。
 
+**这条后来升级成整条红线**：判据也不能用同一套 VAD——
+字幕生成器锚在哪个突发，判据就拿同一套 VAD 去验「起点是否落在突发上」，
+锚到音效上时起点照样落在突发区间内 → 判据判 PASS。
+**构造器与判据共用同一个错误信号源 = 结构性假通过**
+（实测 ep01 8 条字幕 4 条错位，最严重一条早 9.2 秒，旧判据却报「起点 8/8 落在人声 ✓」）。
+权威判据见 `scripts/subtitle-anchor.mjs`（ASR 内容核验 + 软 VAD 开口落点），
+软 VAD 见 `scripts/soft-vad.py`；详见 `references/incidents.md` 2.10。
+
 **注意 ASR 的可靠性边界**：整镜 ASR 可靠，**短切片 ASR 不稳定**（会返回无意义文本）。
 做定位要用滑窗取并集，做验证要用整镜或长窗，不要拿单片结论当证据。
 
@@ -238,6 +246,8 @@ in a guilty, hushed tone, at a slow, careful pace whispers: <d>[Chinese] 减肥�
 | `scripts/identity-grid.py` | 按角色聚合成跨镜身份对照表（角色卡 + 该角色出现的各镜帧）。查**同一角色跨镜是不是同一个人** |
 | `scripts/mix-bgm.py` | 混非画内配乐（BGM）：**VAD 人声区间驱动** duck + 响度归一，并自证**没有压住人声** |
 | `scripts/vad.py` | 人声活动检测：16 kHz 单声道 → RMS + 频谱平坦度 + 高频占比 + 超出本地噪声底的分贝数，输出真实人声区间。`--scores` 额外给出每个突发的 `medF0` / `stab` / `score`（区分「说话」与「撞击音效」） |
+| `scripts/soft-vad.py` | **软 VAD**：门限比 `vad.py` 灵敏，轻声/低声线台词也能抓全；每段给出时长 / RMS / 中位F0 / **F0 稳定性**（稳定性 ≥0.5 才是人说话，门声脚步只有 0.2—0.4）。语速必须在它的语音区间上量 |
+| `scripts/subtitle-anchor.mjs` | **字幕锚点权威判据**（ASR 后端可插拔）：ASR 内容核验 + 软 VAD 开口落点两条独立证据；错位的镜自动实测逐句落点并写出锚点表。治「构造器与判据共用同一套 VAD」的假通过 |
 | `scripts/voice-check.mjs` | 对白声线判据：音色跨镜漂移 / 同镜双说话人 / 语调与语速矛盾。`--selftest` 自带阳性对照 |
 | `scripts/voice-rate.py` | 从**字幕时间轴**实测每镜实际语速（字/秒），对目标档位判定 |
 | `scripts/voice-prompt.mjs` | 声线短语生成 + 提示词注入（纯函数，字段缺失时逐字不变）。支持 `toneOnly` 与同镜逐句语气 |
@@ -301,13 +311,13 @@ local-h3-short-drama/
 │   ├── pipeline.md             阶段脚本清单、移植改写表、无人值守值守任务写法
 │   ├── prompt-spec.md          提示词解剖、refs 绑定规则、Cast/Layout、台词容量、运镜与光线写法、声线写法
 │   ├── camera-light.md         官方运镜三维度 + 叙事功能选型表 + 光线词库 + 实战样例
-│   ├── voice-tone.md           官方语音五维度 + 场景语调语速选型表 + 声线档案 + 判据 + 三种注入档位
+│   ├── voice-tone.md           官方语音五维度 + 场景语调语速选型表 + 声线档案 + 判据 + 三种注入档位 + 语气修正的 A/B 采纳标准
 │   ├── bgm.md                  非画内配乐：生成、混音规范、人声清晰度判据
 │   ├── assets.md               角色卡/场景图/道具图出图规范 + 表 schema + 改一处同步四处
 │   ├── consistency.md          L1 资产内部 / L2 资产↔单镜 / L3 跨镜 / L4 声线 四层一致性复核
-│   ├── verification.md         判据目录 + 盲区矩阵 + 自证方式 + 静默失效
+│   ├── verification.md         判据目录 + 盲区矩阵 + 自证方式 + 静默失效 + 「判据不能与被验证对象共用信号源」
 │   └── incidents.md            三个项目的事故台账（现象→原因→处置）
-└── scripts/                    11 个确定性工具，全部可独立运行
+└── scripts/                    13 个确定性工具，全部可独立运行
 ```
 
 ---
