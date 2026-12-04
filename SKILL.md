@@ -223,6 +223,9 @@ in a guilty, hushed tone, at a slow, careful pace whispers: <d>[Chinese] 减肥�
 - **修音必须在合并之前**：合并后就是一条音轨，拆不回去。
 - **配乐必须在验收之前**：混在验收之后，验收量的是没配乐的版本、交付的是配乐的版本，
   判据就失效了（红线）。配乐规范、混音参数、人声清晰度判据见 **references/bgm.md**。
+- **duck 的触发源必须是「人声」不是「整轨」**：`sidechaincompress` 会被画内环境音反复触发，
+  于是判据②「人声处压得够」与③「无人声处别误伤」永远互斥（实测第03集四档阈值全不行）。
+  `mix-bgm.py` 默认走 **VAD 人声区间驱动**（`scripts/vad.py`），两条判据才解耦。
 - 无台词镜（定场/反应/环境音）H3 会生成无语义呓语，用 `fix-nodialogue-episode.mjs` 压掉
   （合成房间声 / 整镜环境音 / 切静音，目标是 RMS 落到该集环境音底附近并确认「无语音」）。
 - 合并**是否加 gamma 按场景实测亮度决定**：小满的暗调剧场（均值 ~30）用 `eq=gamma=1.8`；
@@ -313,6 +316,7 @@ L1 资产内部 / L2 资产↔单镜 / L3 跨镜的完整三层复核见 **refer
 | 验收「画面内文字」误报 | 判据把服装细节当字 | 收紧判据并补误报样例；误报会连带把成片 inpaint 成糊斑 |
 | 字幕与语音对不上 | 字幕按剪辑前时长生成 | 剪片头后重算（`build-subs.mjs`）；跑 `verify-subsync.mjs` 核对每条起点落在人声内 |
 | 同一个人在一镜里出现两条嗓子 | 同镜内同角色被分到两个 `(S#)` | builder 改成「同角色复用镜内第一个 ID」→ 只改这几镜 → 换 seed 重渲（见 references/voice-tone.md §9.3） |
+| 配乐判据②与③永远互斥 | duck 用了整轨侧链，环境音把 BGM 一直压着 | 改用 VAD 人声区间驱动（`--duck-mode vad`，现已默认）；判据测量窗口同步改到人声区间（见 references/incidents.md 2.6） |
 | 语速不对 / 太赶 | 提示词没写 pace，或台词塞太满 | `voice-rate.py` 看实测字/秒；提示词补 tone/pace，**只能重渲**（后期变速会毁字幕同步） |
 
 ## Examples
@@ -341,4 +345,4 @@ L1 资产内部 / L2 资产↔单镜 / L3 跨镜的完整三层复核见 **refer
 - Node 24 的 `import()` 收绝对路径要转 `file://` URL，直接给 `D:/...` 会报 `ERR_UNSUPPORTED_ESM_URL_SCHEME`。
 - `Select-Object -First/Last` 会 EPIPE；用 Node 读文件代替。
 - `scripts/shot-grid.py` 需要 opencv + numpy，用 ComfyUI 自带的 `python_embeded\python.exe` 跑，
-  不要往系统 Python 里装依赖。
+  不要往系统 Python 里装依赖。`scripts/mix-bgm.py` 同样需要 numpy（VAD 人声区间分析）。

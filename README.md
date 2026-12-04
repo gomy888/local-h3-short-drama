@@ -154,6 +154,12 @@ Camera movement: The camera pushes in with small amplitude at slow speed toward 
 无人声段误伤（<3 dB）、整体响度（-16±1 LUFS / TP ≤ -1.5 dBTP），
 并支持 `--no-duck` 做阳性对照——关掉 duck 判据必须掉下来，否则说明这条判据测不出东西。
 
+**duck 的触发源必须是「人声」不是「整轨」**（2026-12-05 实测，第03集《直播间》暴露）：
+`sidechaincompress` 的触发源是整条音轨，画内环境音常驻时会把 BGM 一直压着，
+判据②「人声处压得够」与③「无人声处别误伤」**永远互斥**（四档阈值全试过，都不行）。
+改成按 `scripts/vad.py` 检出的**真实人声区间**打 duck 包络后两条判据才解耦。
+判据的测量窗口也必须跟着改到人声区间，否则判据自身作废。详见 `references/bgm.md`。
+
 配乐用 `mcode-tools connector__matrix__batch_text_to_music` 原创生成（无第三方版权问题），
 prompt 按官方规范写：**只写配器/速度/节奏/动态，不写抽象情绪词**。
 详见 `references/bgm.md`。
@@ -201,7 +207,8 @@ in a guilty, hushed tone, at a slow, careful pace whispers: <d>[Chinese] 减肥�
 |---|---|
 | `scripts/shot-grid.py` | 把一集所有分镜各抽 N 帧拼成一张总表。**唯一能抓人物拓扑缺陷的手段** |
 | `scripts/identity-grid.py` | 按角色聚合成跨镜身份对照表（角色卡 + 该角色出现的各镜帧）。查**同一角色跨镜是不是同一个人** |
-| `scripts/mix-bgm.py` | 混非画内配乐（BGM）：侧链 duck + 响度归一，并自证**没有压住人声** |
+| `scripts/mix-bgm.py` | 混非画内配乐（BGM）：**VAD 人声区间驱动** duck + 响度归一，并自证**没有压住人声** |
+| `scripts/vad.py` | 人声活动检测：16 kHz 单声道 → RMS + 频谱平坦度 + 高频占比 + 超出本地噪声底的分贝数，输出真实人声区间 |
 | `scripts/voice-check.mjs` | 对白声线判据：音色跨镜漂移 / 同镜双说话人 / 语调与语速矛盾。`--selftest` 自带阳性对照 |
 | `scripts/voice-rate.py` | 从**字幕时间轴**实测每镜实际语速（字/秒），对目标档位判定 |
 | `scripts/voice-prompt.mjs` | 声线短语生成 + 提示词注入（纯函数，字段缺失时逐字不变） |
@@ -245,6 +252,9 @@ cp -r . <your-repo>/.minimax/skills/local-h3-short-drama/
 | `scripts/h3-node-check.mjs`、`scripts/q-peek.mjs` | 传参 `[API=http://127.0.0.1:8188]` |
 | `SKILL.md` 的「环境坐标」表 | 你的 ComfyUI / Python / ffmpeg 路径 |
 
+**Python 依赖**：`shot-grid.py` / `identity-grid.py` / `mix-bgm.py` / `vad.py` 需要 **opencv / numpy**，
+用 ComfyUI 自带的 `python_embeded\python.exe` 跑（系统 Python 3.13 没有 numpy 会直接报错）。
+
 模型要求：H3 Ref2VA（`minimax_h3_ref2va_pruned_int8_convrot` + 8 步 turbo LoRA）、
 资产模型 Z-Image Turbo、Intel Arc B70 XPU（单镜 10—11 分钟）。
 
@@ -265,7 +275,7 @@ local-h3-short-drama/
 │   ├── consistency.md          L1 资产内部 / L2 资产↔单镜 / L3 跨镜 / L4 声线 四层一致性复核
 │   ├── verification.md         判据目录 + 盲区矩阵 + 自证方式 + 静默失效
 │   └── incidents.md            三个项目的事故台账（现象→原因→处置）
-└── scripts/                    9 个确定性工具，全部可独立运行
+└── scripts/                    10 个确定性工具，全部可独立运行
 ```
 
 ---
