@@ -425,6 +425,65 @@ AFTER   (S1) the father in the green checkered shirt with a low, slightly husky 
 
 与官方 §4.4 的范例（`a casual young male voice with a playful tone and an easy conversational pace`）同构。
 
+### 9.1.1 三种注入档位（2026-12-05 新增）
+
+| 档位 | 写法 | 用在哪 |
+|---|---|---|
+| 全声线 | `profile` 里有 `phrase` → 音色 + 语气 + 语速全写 | 新项目，角色档案从头建 |
+| **只写语气/语速** | `injectVoice(..., { toneOnly: true })` → 只写 `in a X tone, at a Y pace` | **给已经渲好的角色补表演** |
+| 只写音色 | `profile` 有 `phrase`、`shotVoice` 为空 | 只锁声线、不动表演 |
+
+**为什么需要「只写语气/语速」这一档**：音色由**角色参考图**锁住（`ref_audios` / 参考图人声），
+已经在跨镜之间稳定了。这时候如果为了改某一镜的语气，把音色描述也一起写进提示词，
+模型会**换嗓子** —— 观众听到的是另一个音色，比语气不对更糟。
+实测做法：只写 `tone` / `pace`，音色一个字不动，跨镜角色不漂。
+
+**同镜逐句不同语气**：`shotVoice[角色]` 写成数组即可，一句一个：
+
+```js
+injectVoice(prompt, {
+  profile,
+  shotVoice: {
+    王大力: [
+      { tone: 'hesitant, questioning', pace: 'slow' },   // 「那篇作文……」
+      { tone: 'curious, probing',     pace: 'medium' }, // 「你妈给了多少稿费？」
+    ],
+  },
+  dlg: [['王大力', 'L1'], ['王大力', 'L2']],
+  toneOnly: true,
+});
+```
+
+数组长度不足时，最后一档向后沿用。
+
+### 9.1.2 注入器的两个坑（都已修，附自检）
+
+1. **同角色多句时必须从上一句的插入点往后找**。
+   早期实现用 `out.indexOf('(S1) the father')` 找位置，同一角色说两句时**两句都会命中第一个 `(S1)`**，
+   于是第二条的语气被插到第一句上，变成
+   `(S1) the father in a curious tone, in a hesitant tone asks:` —— 两条语气叠在同一句，第二句没有语气。
+   修法：维护一个 `cursor`，每次插入后把 cursor 推到插入点之后。
+2. **`buildVoicePhrase` 原来在 `profile.phrase` 为空时直接返回 null**，
+   导致「只有语气/语速、没有音色档案」的场景写不进任何东西。
+   改成：只有当音色、语气、语速**三者都没有内容**时才返回 null。
+
+自检（8 项，含向后兼容、幂等、台词零改动）：
+
+```bash
+node scripts/voice-prompt.selftest.mjs   # 或直接跑项目侧同名自检
+```
+
+### 9.1.3 提示词必须与已渲染版本一一对应
+
+档案里的 `shots` 段是**设计意图**（可以写满全剧），
+真正写进提示词的镜头要**单独列一张 apply 清单**。原因：
+
+> 逐镜独立渲染的项目里，`shots-1-9.json` 就是「这一镜是按哪版提示词渲出来的」的唯一凭据。
+> 给已经渲好的镜头补一句语气描述却不重渲，就会出现**提示词 ≠ 成片**，
+> 事后没人说得清某个成片到底是按哪版渲的，重渲 / 排错全乱。
+
+所以：**设计与落地分两张表**（`shots` 写设计，`apply` 写落地），只有两个都有的镜头才进 `apply`。
+
 ### 9.2 builder 接入点
 
 在 `buildPrompt()` 里，台词行拼装处（`{dl.p}, (S{i+1}) {SPK[sp]} {dl.v}: <d>...`）

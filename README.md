@@ -199,7 +199,36 @@ in a guilty, hushed tone, at a slow, careful pace whispers: <d>[Chinese] 减肥�
 与 `scripts/voice-rate.py`（从字幕时间轴实测每镜字/秒，对目标档位）。
 注入用 `scripts/voice-prompt.mjs`，**字段缺失时提示词逐字不变**（已对 81 镜实测）。
 
+注入的三档写法（见 `references/voice-tone.md` §9.1.1）：
+
+| 档位 | 用在哪 |
+|---|---|
+| 全声线（音色 + 语气 + 语速） | 新项目从头建档案 |
+| **只写语气/语速**（`toneOnly: true`） | **给已经渲好的角色补表演**——音色由参考图锁住，重写音色描述会让模型换嗓子，造成跨镜漂移 |
+| 同镜逐句不同语气（`shotVoice[角色]` 写数组） | 一镜里同一个人说两句、语气要分开 |
+
+档案的 `shots` 段是设计意图，真正落地的镜头另列 **apply 清单**：
+「提示词 = 已渲染版本」是不变量，给渲好的镜头补描述却不重渲，事后无法追溯。
+
 ---
+
+### 11. 字幕锚点：VAD 的「有声音」不等于「有人说话」
+
+字幕时间轴如果锚在 VAD 的**第一个语音突发**上，撞击、关门、道具落地这类音效
+（有谐波结构，同样过得了 VAD）会被当成台词位置。
+
+实测《我们家超吵》ep03 E03-04：搪瓷盆砸下去的声音占了 0.24—4.27s，
+奶奶那句「像我孙子一样结实！」其实在 4.62—8.27s —— 字幕因此早出现 4 秒，
+等这句话真念出来时，画面上已经没有字。
+
+`scripts/vad.py --scores` 给每个突发额外算 `medF0` / `stab` / `score`，
+让「像不像连续说话」可量化；字幕落点再按**台词内容**定位（滑窗 ASR 求命中并集），
+结果固化进项目侧锚点表供后期链离线读取。
+
+**注意 ASR 的可靠性边界**：整镜 ASR 可靠，**短切片 ASR 不稳定**（会返回无意义文本）。
+做定位要用滑窗取并集，做验证要用整镜或长窗，不要拿单片结论当证据。
+
+详见 `references/incidents.md` 2.9。
 
 ## 脚本
 
@@ -208,10 +237,11 @@ in a guilty, hushed tone, at a slow, careful pace whispers: <d>[Chinese] 减肥�
 | `scripts/shot-grid.py` | 把一集所有分镜各抽 N 帧拼成一张总表。**唯一能抓人物拓扑缺陷的手段** |
 | `scripts/identity-grid.py` | 按角色聚合成跨镜身份对照表（角色卡 + 该角色出现的各镜帧）。查**同一角色跨镜是不是同一个人** |
 | `scripts/mix-bgm.py` | 混非画内配乐（BGM）：**VAD 人声区间驱动** duck + 响度归一，并自证**没有压住人声** |
-| `scripts/vad.py` | 人声活动检测：16 kHz 单声道 → RMS + 频谱平坦度 + 高频占比 + 超出本地噪声底的分贝数，输出真实人声区间 |
+| `scripts/vad.py` | 人声活动检测：16 kHz 单声道 → RMS + 频谱平坦度 + 高频占比 + 超出本地噪声底的分贝数，输出真实人声区间。`--scores` 额外给出每个突发的 `medF0` / `stab` / `score`（区分「说话」与「撞击音效」） |
 | `scripts/voice-check.mjs` | 对白声线判据：音色跨镜漂移 / 同镜双说话人 / 语调与语速矛盾。`--selftest` 自带阳性对照 |
 | `scripts/voice-rate.py` | 从**字幕时间轴**实测每镜实际语速（字/秒），对目标档位判定 |
-| `scripts/voice-prompt.mjs` | 声线短语生成 + 提示词注入（纯函数，字段缺失时逐字不变） |
+| `scripts/voice-prompt.mjs` | 声线短语生成 + 提示词注入（纯函数，字段缺失时逐字不变）。支持 `toneOnly` 与同镜逐句语气 |
+| `scripts/voice-prompt.selftest.mjs` | 注入器行为自检（8 项：向后兼容 / toneOnly / 逐句语气 / 幂等 / 台词零改动） |
 | `scripts/q-peek.mjs` | 按 `number` 排序查看队列，确认插队是否生效（`/queue` 返回的是 heap 数组，不排序） |
 | `scripts/verify-line-fingerprint.mjs` | 台词逐字指纹锁：比对分镜 `<d>` 与原始台词表。builder 的「不重不漏」不校验逐字 |
 | `scripts/h3-node-check.mjs` | 读 `/object_info/<class>` 列出 H3 节点真实必填/可选字段与动态输入名 |
@@ -223,6 +253,8 @@ python scripts/mix-bgm.py "<合集字幕版.mp4>" "<bgm.mp3>" "<out.mp4>" --srt 
 python scripts/voice-rate.py "<第01集.srt>" "<shots.json>" --profile "<voice-profile.json>"
 node   scripts/voice-check.mjs "<shots.json>" --profile "<voice-profile.json>"
 node   scripts/voice-check.mjs --selftest
+node   scripts/voice-prompt.selftest.mjs
+python scripts/vad.py --scores "<成片/第01集/E01-04_E01-04_00001_.mp4>"
 node   scripts/q-peek.mjs 8
 node   scripts/verify-line-fingerprint.mjs "<shots.json>" "<lines.json>"
 node   scripts/h3-node-check.mjs
@@ -269,13 +301,13 @@ local-h3-short-drama/
 │   ├── pipeline.md             阶段脚本清单、移植改写表、无人值守值守任务写法
 │   ├── prompt-spec.md          提示词解剖、refs 绑定规则、Cast/Layout、台词容量、运镜与光线写法、声线写法
 │   ├── camera-light.md         官方运镜三维度 + 叙事功能选型表 + 光线词库 + 实战样例
-│   ├── voice-tone.md           官方语音五维度 + 场景语调语速选型表 + 声线档案 + 判据
+│   ├── voice-tone.md           官方语音五维度 + 场景语调语速选型表 + 声线档案 + 判据 + 三种注入档位
 │   ├── bgm.md                  非画内配乐：生成、混音规范、人声清晰度判据
 │   ├── assets.md               角色卡/场景图/道具图出图规范 + 表 schema + 改一处同步四处
 │   ├── consistency.md          L1 资产内部 / L2 资产↔单镜 / L3 跨镜 / L4 声线 四层一致性复核
 │   ├── verification.md         判据目录 + 盲区矩阵 + 自证方式 + 静默失效
 │   └── incidents.md            三个项目的事故台账（现象→原因→处置）
-└── scripts/                    10 个确定性工具，全部可独立运行
+└── scripts/                    11 个确定性工具，全部可独立运行
 ```
 
 ---

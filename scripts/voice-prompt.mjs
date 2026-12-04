@@ -32,20 +32,30 @@ function article(s) {
 
 /**
  * 拼一条声线短语。
+ *
+ * 三种组合（都合法）：
+ *   1) 音色 + 语气 + 语速  —— 角色档案齐全时用（全声线描述）。
+ *   2) 只有语气 / 语速      —— 音色交给参考图或既有成片去锁，只调这一镜的表演。
+ *      2026-12-05 实测需要这种模式：给已经渲好、观众已经听惯的角色补一句语气，
+ *      如果同时重写音色描述，模型会换嗓子 → 跨镜角色漂移。
+ *   3) 只有音色             —— 锁声线、不动语气语速。
+ *
  * @param {{phrase?:string, accent?:string|null}|undefined} profile 角色档案
  * @param {{tone?:string, pace?:'slow'|'medium'|'fast'}|undefined} override 逐镜覆盖（只许 tone / pace）
  * @returns {string|null} null 表示没有可写内容，调用方必须保持提示词原样
  */
 export function buildVoicePhrase(profile, override) {
-  if (!profile || !profile.phrase || !String(profile.phrase).trim()) return null;
-  const parts = [String(profile.phrase).trim().replace(/\.$/, '')];
-  if (profile.accent) parts.push(`with ${article(profile.accent)} ${profile.accent} accent`);
-  if (override && override.tone) parts.push(`in ${article(override.tone)} ${override.tone} tone`);
-  if (override && override.pace) {
-    const t = PACE_TEXT[override.pace];
+  const p = profile && String(profile.phrase || '').trim();
+  const o = override && typeof override === 'object' ? override : null;
+  const parts = [];
+  if (p) parts.push(p.replace(/\.$/, ''));
+  if (p && profile.accent) parts.push(`with ${article(profile.accent)} ${profile.accent} accent`);
+  if (o && o.tone) parts.push(`in ${article(o.tone)} ${o.tone} tone`);
+  if (o && o.pace) {
+    const t = PACE_TEXT[o.pace];
     if (t) parts.push(`at ${article(t)} ${t} pace`);
   }
-  return parts.join(', ');
+  return parts.length ? parts.join(', ') : null;
 }
 
 /**
@@ -60,9 +70,10 @@ export function buildVoicePhrase(profile, override) {
  * @param {string} prompt
  * @param {{profile?:object, shotVoice?:object, dlg?:Array<[string,string]>, names?:object}} opts
  *   profile   {names:{char:shortName}, chars:{char:{phrase,timbre,pitch}}}
- *   shotVoice {char:{tone,pace}}
+ *   shotVoice {char:{tone,pace}} 或 {char:[{tone,pace}, …]}（数组 = 同镜逐句不同语气）
  *   dlg       [[charName, lineKey], ...] 该镜的台词顺序（决定 (S1)/(S2)）
  *   names     可选覆盖 profile.names
+ *   toneOnly  true = 只写语气/语速，不写音色（音色交给参考图锁）
  * @returns {string} 新提示词；无任何可写内容时返回与入参完全相同的字符串
  */
 export function injectVoice(prompt, opts = {}) {
@@ -76,21 +87,32 @@ export function injectVoice(prompt, opts = {}) {
   if (!found.length) return prompt;
 
   let out = prompt;
+  // 同一角色在同镜说多句时，说话人头部文本会重复出现。
+  // 必须从上一句的插入点往后找，否则每句都会命中第一个 (S<n>)，
+  // 把多句的语气全叠到第一句上（2026-12-05 实测踩到）。
+  let cursor = 0;
   found.forEach((d, i) => {
     const entry = dlg[i];
     if (!entry) return;
     const sp = Array.isArray(entry) ? entry[0] : entry;
     const short = names[sp];
     if (!short) return;
-    const v = buildVoicePhrase(chars[sp], shotVoice[sp]);
+    // 同镜同一角色说多句时，允许逐句给不同的 tone/pace（数组形式）
+    const raw = shotVoice[sp];
+    const ov = Array.isArray(raw) ? (raw[i] || raw[raw.length - 1]) : raw;
+    // toneOnly：只写语气/语速，不写音色 —— 音色由参考图或既有成片锁住，
+    // 避免给已渲好的角色重写音色描述而造成跨镜漂移。
+    const v = buildVoicePhrase(opts.toneOnly ? {} : chars[sp], ov);
     if (!v) return;
     const idNum = d.id != null ? d.id : i + 1;
     const needle = `(S${idNum}) ${short}`;
-    const at = out.indexOf(needle);
+    let at = out.indexOf(needle, cursor);
+    if (at < 0) at = out.indexOf(needle);
     if (at < 0) return;              // 找不到就当没这回事，绝不乱插
     const insertAt = at + needle.length;
-    if (out.slice(insertAt, insertAt + 1 + v.length) === ` ${v}`) return; // 已经注入过
+    if (out.slice(insertAt, insertAt + 1 + v.length) === ` ${v}`) { cursor = insertAt; return; } // 已经注入过
     out = out.slice(0, insertAt) + ` ${v}` + out.slice(insertAt);
+    cursor = insertAt + 1 + v.length;
   });
   return out;
 }
