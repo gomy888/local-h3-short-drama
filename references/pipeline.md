@@ -60,12 +60,22 @@ refs 归一化顺序恒为 **角色 → 道具 → 场景**（场景恒在最后
 | `audit-delivered.py` | 终审已交付集，出目视审计图 |
 | `run-post.mjs` | 把上面按固定顺序串起来：`node run-post.mjs <集号>` |
 
+配乐层插在**「合并+烧字幕」之后、「单集验收」之前**：
+
+| 步骤 | 脚本 | 说明 |
+|---|---|---|
+| 混非画内 BGM | `mix-bgm.py` | 人声优先 + 侧链 duck + 响度归一；判据全过才替换交付件，不通过保留原文件并标失败 |
+
+配乐规范、配乐清单 schema、人声清晰度判据见 **references/bgm.md**。
+**混在验收之后 = 判据失效**（验收量的是没配乐的版本，交付的是配乐的版本）。
+
 ## 阶段五：目视复核与自检工具（本 skill 自带）
 
 | 脚本 | 职责 |
 |---|---|
 | `scripts/shot-grid.py` | 把一集所有分镜拼成一张目视总表（唯一能抓人物拓扑缺陷的手段） |
 | `scripts/identity-grid.py` | 按角色聚合成跨镜身份对照表（角色卡 + 该角色出现的各镜帧），查「同一角色跨镜是不是同一人」 |
+| `scripts/mix-bgm.py` | 混非画内配乐（BGM）：侧链 duck + 响度归一，并自证没压住人声 |
 | `scripts/q-peek.mjs` | 按 number 排序查看队列，确认插队是否生效 |
 | `scripts/verify-line-fingerprint.mjs` | 台词逐字指纹锁：比对分镜 `<d>` 与原始台词表，退出码非 0 即不可提交 |
 | `scripts/h3-node-check.mjs` | 读 `/object_info/<class>` 列出 H3 节点真实必填/可选字段与动态输入名 |

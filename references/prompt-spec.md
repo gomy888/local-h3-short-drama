@@ -12,12 +12,18 @@ Ambience: <环境音>                                             ← 纯环境�
 <英文动作段>; <交付短语>, (S1) <说话人> <动词>: <d>[Chinese] 台词</d>
 Layout: one continuous cinematic frame; ...                    ← 禁拼版 + 禁人物拓扑缺陷
 Cast: exactly three people in this frame: ..., ...            ← 肯定式人数约束
-Camera: ...
+Camera: <景别>, <机位>, <焦段>, <景深>                          ← 静态参数
+Camera movement: <运镜句>                                     ← 可选：官方三维度写法
+Lighting: <这一镜的具体光>                                    ← 可选：只能强化场景图已有的光
 Framing: medium.
 Focus: ...
 Eyeline: ...
-Camera stability: stable.
+Camera stability: stable.                                     ← 只有没有运镜时才写
 ```
+
+> `Camera movement:` 与 `Lighting:` 两行是**可选**的，字段缺失就不生成。
+> 老镜的提示词因此逐字不变（已对 81 镜验证过）。
+> 完整规则见 **references/camera-light.md**。
 
 ## 在场角色必须绑参考图
 
@@ -144,6 +150,57 @@ the schoolboy with the red scarf on the right ...
 - `Camera stability: stable.`
 
 `Focus` 与 `Eyeline` 要和动作段一致，H3 会据此决定人物朝向与注意力落点。
+
+## 运镜（官方三维度）
+
+MiniMax 官方 H3 指南规定：一个完整运镜表达 = **运动类型 × 幅度 × 速度**，
+写成自然英文动作句，**不要**堆成标签列表。官方原句：
+
+```
+The camera pushes in with small amplitude at slow speed toward the folded letter in her hands.
+The camera pans right with large amplitude at fast speed, revealing the open doorway.
+The camera holds a static shot as the runner exits the frame.
+```
+
+官方运动类型共 13 类（`Zoom In/Out`、`Push In/Out`、`Pan Left/Right`、`Truck Left/Right`、
+`Tilt Up/Down`、`Pedestal Up/Down`、`Arc Shot`、`Tracking Shot`、`Static Shot`、
+`Shake Slightly/Strongly`、`POV`、`Roll Clockwise/Counterclockwise`），
+幅度 `with small/large amplitude`，速度 `at slow/fast speed`。
+
+三条硬规则：
+
+1. **一镜一运动**。多个运动用 `then` 串起来会被 H3 自己切成多镜。
+2. **多角色同框镜默认 `Static Shot`**（本项目 accidents 1.2 / 1.3 都出在多角色同框镜）。
+3. **`Camera stability: stable.` 与运镜行互斥**。
+
+按叙事功能选型、光线词库、以及实战选型样例见 **references/camera-light.md**。
+
+## 光线
+
+**硬约束：光线不能和场景参考图打架。**
+`Reference binding` 已写死 "the environment and the lighting follow <Picture N>"——
+场景图里的光就是成片的光。`Lighting:` 行只能**强化场景图已有的光**，
+不能改色温、不能换光源种类，否则模型要么忽略场景图、要么渲出两个光源。
+
+写法是「光源 + 方向 + 质感 + 落点」，不是形容词堆：
+
+```
+one warm under-cabinet strip light pooling on the counter, the rest of the kitchen falling into soft shadow
+```
+
+场景类型 → 光线词库见 **references/camera-light.md**。
+
+## 非画内配乐（non-diegetic music）
+
+官方 H3 提示词有独立的 `non_diegetic_music` 段（只观众听得见的背景音乐），写法要求：
+**1—3 句英文，只写配器 / 速度 / 节奏 / 动态变化，不写抽象情绪词**，无配乐写 `N/A`。
+
+```
+non_diegetic_music: Sparse piano notes at a slow tempo, joined by sustained low strings that gradually increase in volume before fading out.
+```
+
+**本管线不走提示词路线，配乐在后期混。** 理由、混音规范、人声清晰度判据见
+**references/bgm.md**。`Ambience:` 行管的是画内环境音，和非画内配乐是两回事，别混。
 
 ## 无台词镜
 

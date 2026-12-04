@@ -120,6 +120,43 @@ python scripts/identity-grid.py "<成片/第01集>" "<shots.json>" "<资产图/�
 一致性复核的主体仍然是目视活，脚本的职责是把要比的东西摆到一张图上，不是替你下结论。
 完整的 L1/L2/L3 复核方法见 `references/consistency.md`。
 
+### 8. 运镜与光线：按叙事功能选
+
+每镜两个可选字段 `move` / `light`，builder 自动生成两行；字段缺失就不生成，
+老镜提示词**逐字不变**。
+
+**运镜**用 MiniMax 官方三维度写法（**运动类型 × 幅度 × 速度**，写成自然英文动作句）：
+
+```
+Camera movement: The camera pushes in with small amplitude at slow speed toward the bowl
+```
+
+官方 13 类运动类型 + 叙事功能选型表 + 光线词库 + 《我们家超吵》第 01 集 9 镜实战样例
+见 `references/camera-light.md`。三条硬规则：
+
+1. **一镜一运动**——多个运动用 `then` 串起来会被 H3 自己切成多镜；
+2. **多角色同框镜默认 `Static Shot`**——漂浮头和人物复制两个事故都出在多角色同框镜；
+3. **光线不能和场景参考图打架**——场景图的光就是成片的光，`Lighting:` 只能强化不能改。
+
+### 9. 非画内配乐：后期混，不烧渲染时间
+
+官方 H3 提示词有 `non_diegetic_music` 段，但本管线把配乐放**后期**：
+集内一致性可控、音量/duck/淡入淡出可精确控制、能被验收脚本量到、换配乐不用重渲。
+
+```
+回收 → 去字 → 修音 → 残留检测 → 合并烧字幕 → 混配乐 → 验收 → 扫描 → 字幕同步
+```
+
+**配乐必须在验收之前**——混在验收之后，验收量的是没配乐的版本、交付的是配乐的版本，判据失效。
+
+`scripts/mix-bgm.py` 会打印四条判据：人声与 BGM 的分离度（≥12 dB）、duck 深度（≥3 dB）、
+无人声段误伤（<3 dB）、整体响度（-16±1 LUFS / TP ≤ -1.5 dBTP），
+并支持 `--no-duck` 做阳性对照——关掉 duck 判据必须掉下来，否则说明这条判据测不出东西。
+
+配乐用 `mcode-tools connector__matrix__batch_text_to_music` 原创生成（无第三方版权问题），
+prompt 按官方规范写：**只写配器/速度/节奏/动态，不写抽象情绪词**。
+详见 `references/bgm.md`。
+
 ---
 
 ## 脚本
@@ -128,6 +165,7 @@ python scripts/identity-grid.py "<成片/第01集>" "<shots.json>" "<资产图/�
 |---|---|
 | `scripts/shot-grid.py` | 把一集所有分镜各抽 N 帧拼成一张总表。**唯一能抓人物拓扑缺陷的手段** |
 | `scripts/identity-grid.py` | 按角色聚合成跨镜身份对照表（角色卡 + 该角色出现的各镜帧）。查**同一角色跨镜是不是同一个人** |
+| `scripts/mix-bgm.py` | 混非画内配乐（BGM）：侧链 duck + 响度归一，并自证**没有压住人声** |
 | `scripts/q-peek.mjs` | 按 `number` 排序查看队列，确认插队是否生效（`/queue` 返回的是 heap 数组，不排序） |
 | `scripts/verify-line-fingerprint.mjs` | 台词逐字指纹锁：比对分镜 `<d>` 与原始台词表。builder 的「不重不漏」不校验逐字 |
 | `scripts/h3-node-check.mjs` | 读 `/object_info/<class>` 列出 H3 节点真实必填/可选字段与动态输入名 |
@@ -135,6 +173,7 @@ python scripts/identity-grid.py "<成片/第01集>" "<shots.json>" "<资产图/�
 ```bash
 python scripts/shot-grid.py "<成片/第01集>" "<out.png>" 2 2 0.42
 python scripts/identity-grid.py "<成片/第01集>" "<shots.json>" "<资产图/角色卡>" "<out.png>"
+python scripts/mix-bgm.py "<合集字幕版.mp4>" "<bgm.mp3>" "<out.mp4>" --srt "<第01集.srt>"
 node   scripts/q-peek.mjs 8
 node   scripts/verify-line-fingerprint.mjs "<shots.json>" "<lines.json>"
 node   scripts/h3-node-check.mjs
@@ -160,7 +199,7 @@ cp -r . <your-repo>/.minimax/skills/local-h3-short-drama/
 
 | 位置 | 改成 |
 |---|---|
-| `scripts/shot-grid.py` / `scripts/identity-grid.py` 的 `FF` | 你的 ffmpeg 路径（或设环境变量 `FFMPEG`） |
+| `scripts/shot-grid.py` / `scripts/identity-grid.py` / `scripts/mix-bgm.py` 的 `FF` | 你的 ffmpeg 路径（或设环境变量 `FFMPEG`） |
 | `scripts/h3-node-check.mjs`、`scripts/q-peek.mjs` | 传参 `[API=http://127.0.0.1:8188]` |
 | `SKILL.md` 的「环境坐标」表 | 你的 ComfyUI / Python / ffmpeg 路径 |
 
@@ -173,15 +212,17 @@ cp -r . <your-repo>/.minimax/skills/local-h3-short-drama/
 
 ```
 local-h3-short-drama/
-├── SKILL.md                    触发面 + 10 步流程 + 三条红线 + 故障表 + Windows 适配
+├── SKILL.md                    触发面 + 10 步流程 + 四条红线 + 故障表 + Windows 适配
 ├── references/
 │   ├── pipeline.md             阶段脚本清单、移植改写表、无人值守值守任务写法
-│   ├── prompt-spec.md          提示词解剖、refs 绑定规则、Cast/Layout、台词容量
+│   ├── prompt-spec.md          提示词解剖、refs 绑定规则、Cast/Layout、台词容量、运镜与光线写法
+│   ├── camera-light.md         官方运镜三维度 + 叙事功能选型表 + 光线词库 + 实战样例
+│   ├── bgm.md                  非画内配乐：生成、混音规范、人声清晰度判据
 │   ├── assets.md               角色卡/场景图/道具图出图规范 + 表 schema + 改一处同步四处
 │   ├── consistency.md          L1 资产内部 / L2 资产↔单镜 / L3 跨镜 三层一致性复核
 │   ├── verification.md         判据目录 + 盲区矩阵 + 自证方式 + 静默失效
 │   └── incidents.md            三个项目的事故台账（现象→原因→处置）
-└── scripts/                    5 个确定性工具，全部可独立运行
+└── scripts/                    6 个确定性工具，全部可独立运行
 ```
 
 ---
