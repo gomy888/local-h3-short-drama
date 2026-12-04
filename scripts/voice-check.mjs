@@ -46,6 +46,15 @@ const TONE_HARD = ['heated', 'angry', 'sharp', 'fierce', 'stern', 'harsh', 'cutt
 const VERB_SOFT = ['whispers', 'whisper', 'murmurs', 'murmur', 'mutters', 'mutter', 'mumbles'];
 const VERB_LOUD = ['shouts', 'shout', 'yells', 'yell', 'screams', 'scream', 'bellows', 'roars'];
 
+/**
+ * 「只写了语气/语速、没写音色」的声线短语长什么样：
+ *   in a loud, triumphant tone, at a quick and clipped pace
+ * 判据要认得出这一档（2026-12-05 起 voice-prompt.mjs 支持 toneOnly），
+ * 否则合法用法会被误判成音色漂移。
+ */
+const TONE_ONLY_RE = /^\s*,?\s*((in|at) a .*\b(tone|pace)\b)(, (in|at) a .*\b(tone|pace)\b)*$/;
+const NOT_TIMBRE_RE = /\b(voice|accent|pitch)\b/;
+
 function has(words, text) {
   const t = String(text || '').toLowerCase();
   return words.some((w) => new RegExp(`\\b${w}\\b`, 'i').test(t));
@@ -158,10 +167,21 @@ export function check(shots, profile, opts = {}) {
       const phrase = String(p.phrase).replace(/\.$/, '');
 
       // 2) 音色漂移：声线短语必须以档案里的固定短语开头
+      //
+      // 2026-12-05 新增「只写语气/语速」档位后的修正：
+      // 提示词里可能只写了 `in a X tone, at a Y pace`（音色交给角色参考图锁），
+      // 这**不是**音色漂移 —— 漂移只该比「音色那部分」。
+      // 判据不能把合法用法判成 FAIL，否则这条判据就没人敢用了。
+      const toneOnly = !NOT_TIMBRE_RE.test(r.voice) && TONE_ONLY_RE.test(r.voice) && !r.voice.startsWith(phrase);
       if (!r.voice) {
         findings.push({
           level: 'WARN', code: 'NO_VOICE', shot: id, char: r.char,
           msg: '这一镜没写声线短语（同角色其它镜写了 → 跨镜会漂）',
+        });
+      } else if (toneOnly) {
+        findings.push({
+          level: 'INFO', code: 'TONE_ONLY', shot: id, char: r.char,
+          msg: `只写了语气/语速、没有写音色「${phrase}」→ 音色由参考图锁，跨镜不会漂`,
         });
       } else if (!r.voice.startsWith(phrase)) {
         findings.push({
@@ -226,7 +246,7 @@ export function check(shots, profile, opts = {}) {
     });
   }
 
-  const levels = { FAIL: 0, WARN: 0 };
+  const levels = { FAIL: 0, WARN: 0, INFO: 0 };
   for (const f of findings) levels[f.level] = (levels[f.level] || 0) + 1;
   return {
     shots: shots.length,
@@ -271,6 +291,8 @@ function selftest() {
       { id: '(S2)', verb: 'adds', text: '台词己' }),
     // 坏样例 5：两词动词（calls out）不得被误判成声线漂移
     mk('E01-06', '(S1)', P, 'sharp, heated', 'quick, clipped', 'calls out', '台词庚'),
+    // 好样例 2：只写语气/语速（toneOnly 档）→ 不得报 VOICE_DRIFT
+    mk('E01-07', '(S1)', '', 'loud, triumphant', 'quick, clipped', 'announces', '台词辛'),
   ];
 
   const r = check(shots, profile);
@@ -286,9 +308,13 @@ function selftest() {
 
   // E01-06 只有两词动词，不该报 VOICE_DRIFT
   const falseDrift = r.findings.some((f) => f.code === 'VOICE_DRIFT' && f.shot === 'E01-06');
+  // E01-07 只写语气/语速（toneOnly），同样不该报 VOICE_DRIFT
+  const toneOnlyDrift = r.findings.some((f) => f.code === 'VOICE_DRIFT' && f.shot === 'E01-07');
+  const toneOnlyInfo = r.findings.some((f) => f.code === 'TONE_ONLY' && f.shot === 'E01-07');
   console.log(missing.length === 0 ? '  ✓ 四类缺陷全部被抓到' : `  ✗ 没抓到：${missing.join(', ')}`);
   console.log(notFailing.length === 0 ? '  ✓ 关键缺陷判为 FAIL' : `  ✗ 没判 FAIL：${notFailing.join(', ')}`);
   console.log(!falseDrift ? '  ✓ 两词动词（calls out）未误报漂移' : '  ✗ 两词动词被误报成声线漂移');
+  console.log(!toneOnlyDrift && toneOnlyInfo ? '  ✓ 只写语气/语速（toneOnly）未误报音色漂移' : '  ✗ toneOnly 被误判成音色漂移');
 
   // 反向对照：好样例必须零 FAIL
   const rg = check([shots[0]], profile);
@@ -299,7 +325,7 @@ function selftest() {
   const strictFail = strict.findings.some((f) => f.code === 'SPEAKER_ID_DRIFT' && f.level === 'FAIL');
   console.log(strictFail ? '  ✓ --strict-ids 下跨镜 ID 漂移判 FAIL' : '  ✗ --strict-ids 没生效');
 
-  const okAll = missing.length === 0 && notFailing.length === 0 && !falseDrift && rg.ok && strictFail;
+  const okAll = missing.length === 0 && notFailing.length === 0 && !falseDrift && !toneOnlyDrift && toneOnlyInfo && rg.ok && strictFail;
   console.log(okAll ? 'SELF-TEST PASS' : 'SELF-TEST FAIL');
   process.exit(okAll ? 0 : 1);
 }
@@ -327,12 +353,19 @@ function main() {
     if (r.unresolvedSpeakers.length) console.log(`认不出短名：${r.unresolvedSpeakers.join(' | ')}（档案里没有对应角色）`);
     const fail = r.findings.filter((f) => f.level === 'FAIL');
     const warn = r.findings.filter((f) => f.level === 'WARN');
+    const info = r.findings.filter((f) => f.level === 'INFO');
     console.log(`--- FAIL ${fail.length} ---`);
     for (const f of fail) console.log(`  [FAIL] ${f.code} @${f.shot}${f.char ? ' ' + f.char : ''} ${f.msg}`);
     const byCode = {};
     for (const f of warn) byCode[f.code] = (byCode[f.code] ?? 0) + 1;
     console.log(`--- WARN ${warn.length} ---`);
     for (const [c, n] of Object.entries(byCode)) console.log(`  ${c} × ${n}`);
+    if (info.length) {
+      console.log(`--- INFO ${info.length} ---`);
+      const iCode = {};
+      for (const f of info) iCode[f.code] = (iCode[f.code] ?? 0) + 1;
+      for (const [c, n] of Object.entries(iCode)) console.log(`  ${c} × ${n}`);
+    }
     console.log(`FAIL ${r.levels.FAIL} / WARN ${r.levels.WARN} → ${r.ok ? 'PASS' : 'FAIL'}`);
     if (!profile) console.log('（未提供 --profile：只查台词红线与矛盾，不查跨镜音色漂移）');
   }
