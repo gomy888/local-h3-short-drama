@@ -233,8 +233,35 @@ non_diegetic_music: Sparse piano notes at a slow tempo, joined by sustained low 
 **本管线不走提示词路线，配乐在后期混。** 理由、混音规范、人声清晰度判据见
 **references/bgm.md**。`Ambience:` 行管的是画内环境音，和非画内配乐是两回事，别混。
 
-## 无台词镜
+## 无台词镜：不给模型任何「要出声」的线索
 
 定场 / 反应 / 环境音镜也要写完整的 `act` + `Ambience`，只是不写 `<d>`。
-H3 在没有 `<d>` 的镜上会生成无语义呓语，靠后期 `fix-nodialogue` 压掉——但提示词里
-`Ambience` 写清楚环境声，能让压音后的效果自然得多。
+
+**硬规则（我们家超吵 2026-12-05 实测踩出来的）：无台词镜的 `Ambience` 里不出现任何
+人声类声音，动作段也不出现「张嘴/说话」类描述。**
+
+| 不要写 | 为什么 | 改成 |
+|---|---|---|
+| `heavy breathing` / `heavy collective panting` | H3 不会渲染成喘息，会渲染成**无语义呓语** | `their chests heaving and their mouths pressed shut` |
+| `a deliberate sigh` / `a confident hum` / `a slow disbelief hum` | 同上，叹气和哼声都变呓语 | 非人声底噪（`a soft scrape of wood`、`a soft clock tick`） |
+| `muttered swearing` / `a wave of suppressed laughter` / `someone coughing` | 同上 | 动作感极强的非人声（`a metal squeak, a hammer tap`） |
+| `the television muttering` / `the television murmuring on` | 电视里的人声 → 呓语 | `a television glowing silently in the corner` |
+| `keeps talking into the phone` / `talks with his hands flying` | 直接给「他在说话」的动作指令 | `begs wordlessly with his hands flying` |
+| `his mouth open` / `mouth half open` / `open-mouthed expressions` | 画面嘴张开 + 音频被压 → **观众看到嘴动却没声音** | `his jaw clenched shut` / `his lips pressed shut` / `her lips pressed tight with strain` |
+
+**成因链（必须完整理解，否则还会再犯）**：
+
+```
+Ambience 写了人声类声音
+  → H3 在无 <d> 的镜上生成无语义呓语（实测 4 镜里 3 镜，ASR 转出来是乱码音节）
+  → 后期 fix-nodialogue 把呓语压掉，只留环境音底
+  → 该镜音频变成 -40～-60dBFS 的房间声
+  → 画面上嘴还在动 → 观众听到「嘴动没声音」
+```
+
+**为什么不能靠后期救**：原片里根本没有可保留的喘息声 —— 呓语不是喘息，
+压掉之后只剩房间声。只能**从画面侧与提示词侧一起解决**（不给发声线索 + 嘴闭上）。
+
+**验收要点**：无台词镜不能只看波形。必须**逐帧看嘴型**：
+无台词镜出现明显张嘴/说话口型就是缺陷（数值判据抓不到嘴型，只能目视）。
+反过来，有台词镜出现「嘴动但那一段音频是静音」同样是缺陷。
