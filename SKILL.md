@@ -248,6 +248,13 @@ in a guilty, hushed tone, at a slow, careful pace whispers: <d>[Chinese] 减肥�
   判据：`scripts/nodlg-voice-scan.mjs <shots.json>`（扫描无台词镜的 `Ambience` 与动作段里的人声/张嘴线索；
   `--selftest` 内置 10 条已知坏样例 + 5 条好样例；机器声与风的拟声不算人声，不误报）。
   详见 **references/prompt-spec.md「无台词镜」** 与 **references/incidents.md 2.16**。
+- **多人同框的复制类缺陷，通用约束挡不住，必须在 act 段写具体约束（红线）**：
+  `Layout`（禁拼版/禁拓扑）和 `Cast`（肯定式人数）都写全了，H3 仍会
+  ① 三人以上同框 + 相同表情 + 大特写把脸填满 → **复制出第 N+1 个人**；
+  ② 画面里有白围裙 / 红围巾 / 绿格子衬衫这类高辨识度单品 → **边缘多出一个「无头围裙躯干」**。
+  处置三条同时上：拆站位（左/中/右分开站，中间留空）+ 景别收紧（别用 close-up 怼脸）
+  + `Focus` 锁道具不锁人脸 + act 内写「这件服装只有一件、穿在谁身上」和「画面两侧边缘是空墙」。
+  详见 **references/prompt-spec.md「多人同框」** 与 **references/incidents.md 2.17 / 2.18**。
 - **字幕锚点不能取「VAD 的第一个突发」**：VAD 只看能量/谐波，撞击、关门、道具落地
   同样有谐波结构，会被判成「有人声」。锚到音效上 → 字幕早出现好几秒，
   等台词真念出来时屏幕上已经没有字（实测 ep03 E03-04 早 4 秒）。

@@ -324,6 +324,47 @@
   - 修这类缺陷要**两侧同时动**：不给发声线索（提示词）+ 嘴闭上（画面）。
   - 排查要**全量扫**，不要只修用户报的那一镜 —— 同一个模板会被复制到全集。
 
+### 2.17 三人同框 + 相同表情 + 大特写 → 复制出第四个人（我们家超吵 ep03 E03-07，2026-12-05）
+
+- **现象**：E03-07（爸爸 + 儿子 + 妈妈围着手机看）连渲两版，画面上都出现了**第四个人**
+  （第二个儿子）。第一版是 `Close-up … the three faces filling the frame` + `Focus: locked on the
+  three astonished faces` + `all crowd shoulder to shoulder` + `identical astonished wide-eyed expressions`。
+  第二版把 Focus 改成盯手机屏、景别改成 medium，仍然复制 —— **只改一个要素不够**。
+- **关键观察**：`Layout` 里已经写了 `no headless body / no duplicated face / no extra or floating head`，
+  `Cast` 里也写了 `exactly three people in this frame`，**两条通用约束全在，模型照样复制**。
+  → 通用约束挡不住「人多 + 同表情 + 脸占满画面」这一类触发器。
+- **处置**（三个要素同时拆 + act 段写具体约束）：
+  1. 站位拆开：`stands on the left side / in the middle of the frame / on the right side of the frame` +
+     `spread out in a wide row with clear empty space between them`；
+  2. 去掉 `identical`，三人分别描述；
+  3. 景别从 close-up 改 `Medium shot, 50mm, deep focus`；
+  4. Focus 从「三张脸」改 `locked on the phone screen in the middle of the frame`；
+  5. act 内显式唯一性：`the man, the boy and the woman are the only three people in this frame,
+     each of them appears only once, there is no second man, no second boy, no second woman,
+     no extra head or body and no duplicated face`。
+- **沉淀**：
+  - **Focus 锁在「几张脸」上 = 叫模型把脸画满 = 复制放大器**。人物同框时 Focus 锁在道具/物体上。
+  - **人多 + 相同表情 + 大特写**，三者同时出现必复制；只改一个要素（只改景别、只改 Focus）都还会复制。
+  - 通用约束（Layout / Cast）**不能替代** act 段的具体约束，两层必须都写。
+
+### 2.18 画面边缘多出「无头围裙躯干」（我们家超吵 ep04 E04-09，2026-12-05）
+
+- **现象**：E04-09（妈妈穿白围裙 + 儿子看桌上的钱）连渲两版，**每一帧右缘都多出一个没有头的躯干**，
+  身上带着白围裙。看起来像"半个妈妈"，其实是一个复制体。
+- **关键观察**：`Layout` 已经写了 `no headless body`，仍然无效。
+  模型是把「白围裙」当成一块**可以贴到画面边缘的服装色块**，不是当成一个人。
+- **处置**（act 段四条同时写）：
+  1. `exactly one white apron in this frame and it is worn by the woman herself`；
+  2. `the left edge and the right edge of the frame are empty living room wall with nothing standing in them`；
+  3. `no partial figure and no body without a head at either edge of the frame`；
+  4. `both of them are fully inside the frame from the top of the head to the waist and never cropped`；
+     景别从 `Medium wide shot, 40mm` 改 `Medium shot, 50mm`（更紧 → 边缘没有位置放半个身子）。
+- **沉淀**：
+  - **高辨识度服装单品是复制高风险位**：白围裙、红围巾、绿格子衬衫、黑假发、校服。
+    颜色面积大、轮廓独特 → 模型倾向把它单独复制一份。
+  - **写服装唯一性 + 写画面边缘是空的**，两条都要写，只写"不要复制人"不够。
+  - 人物同框时**景别收紧**能直接消掉边缘空间，比事后裁剪靠谱。
+
 ## 三、队列与作业管理
 
 ### 3.1 XPU DEVICE_LOST 清空队列（本地已发生 3 次：11-22、11-24、12-04）

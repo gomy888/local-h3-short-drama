@@ -166,6 +166,60 @@ the schoolboy with the red scarf on the right ...
 
 连续镜可以省略重复身份（`the same man crouches down ...`），但**多角色同框镜必须点名**。
 
+## 多人同框：通用约束不够，必须在 act 段写具体约束
+
+`Layout`（禁拼版 + 禁拓扑）与 `Cast`（肯定式人数）是**通用约束**，能挡住大部分复制，
+但对下面两类触发器**实测无效**，必须把约束写进 `act` 段（逐镜写，不靠 builder 通用句）。
+
+### 触发器 A：三人以上同框 + 相同表情 + 脸占满画面 → 复制出第 N+1 个人
+
+《我们家超吵》E03-07（爸爸+儿子+妈妈看手机）连渲两版都渲出**第四个人**（第二个儿子）：
+
+| 要素 | 失败版 | 本次改法 |
+|---|---|---|
+| 站位 | `all crowd shoulder to shoulder` | 左/中/右分开站，`clear empty space between them` |
+| 表情 | `identical astonished wide-eyed expressions` | 去掉 identical，各自单独描述 |
+| 景别 | `Close-up … the three faces filling the frame` | `Medium shot, 50mm, deep focus` |
+| Focus | `locked on the three astonished faces` | `locked on the phone screen in the middle of the frame` |
+| 唯一性 | 只有 Layout / Cast 通用句 | act 内显式 `no second man, no second boy, no second woman` |
+
+**三个致命要素要同时拆掉：拥挤站位 + 相同表情 + 大特写把脸填满画面。**
+`Focus` 锁在「几张脸 / 几个人」上等于叫模型把脸画满画面，是最强的复制放大器 ——
+Focus 要锁在道具或物体上。
+
+### 触发器 B：带高辨识度服装的人 + 另一个人 → 画面边缘多出「无头躯干」
+
+《我们家超吵》E04-09（妈妈穿白围裙 + 儿子看钱）连渲两版都在**右缘多出一个没有头的白围裙躯干**。
+`Layout` 里已经写了 `no headless body`，仍然无效 —— 模型把「白围裙」当成一块
+可以贴到画面边缘的**服装色块**，而不是一个人。
+
+act 段逐条写：
+
+- 服装只有一件、穿在谁身上：`exactly one white apron in this frame and it is worn by the woman herself`
+- 画面两侧边缘是空的：`the left edge and the right edge of the frame are empty living room wall with nothing standing in them`
+- 没有半身/无头躯体：`no partial figure and no body without a head at either edge of the frame`
+- 人物完整入画不裁切：`both of them are fully inside the frame from the top of the head to the waist and never cropped`
+
+### 通用写法：服装单品唯一性
+
+画面里出现**高辨识度单品**（白围裙 / 红围巾 / 绿格子衬衫 / 黑假发 / 校服）时，
+在 act 段加一句「这件单品只有一件、穿在谁身上」：
+
+```
+there is exactly one white apron in this frame and it is worn by the mother herself;
+there is exactly one red scarf in this frame and it is worn by the schoolboy himself.
+```
+
+围裙/围巾/格子衬衫是高风险单品 —— 颜色面积大、轮廓独特，模型最容易把它们单独复制一份贴到画面边缘。
+
+### 铁律
+
+1. **通用约束（Layout / Cast）+ 具体约束（act 段）两层都要写**；只写通用约束，实测会漏。
+2. **人多 + 相同表情 + 大特写 = 必复制**，三者不能同框。
+3. **Focus 不要锁在「人脸 / 几个人」上**，锁在道具或物体上。
+4. **写服装单品唯一性**；**写画面边缘是空的**。
+5. 复制类缺陷**只能目视复核**，数值判据抓不到（见 references/verification.md）。
+
 ## 台词容量
 
 - H3 实际语速 7—8 字/秒，10 秒镜留呼吸后：**单镜 ≤50 字、单句 ≤35 字**。
