@@ -72,9 +72,10 @@ const ANCHORS = arg('anchors', path.join(path.dirname(SHOTS || '.'), 'subtitle-a
 const PY = arg('python', process.env.PYTHON || 'python');
 
 // ---- 判据阈值（改动请同步 references/verification.md）----
-const SIM_CONTENT = 0.55;   // 内容证据：拼音音节级 LCS 相似度
-const SIM_LOCATE = 0.45;   // 定位证据：整镜/突发命中阈值
-const SIM_ASSIGN = 0.45;   // 按句分配落点时的命中阈值
+const SIM_CONTENT = 0.55;   // 内容证据：台词被窗口说出来的比例（cover）
+const SIM_PREC = 0.45;      // 内容证据：窗口内容对台词的专一度（prec）
+const SIM_LOCATE = 0.45;   // 定位证据：整镜/突发命中阈值（cover）
+const SIM_ASSIGN = 0.45;   // 按句分配落点时的命中阈值（cover）
 const ONSET_TOL = 0.40;    // 开口落点容差（秒）
 const START_TOL = 0.45;    // 字幕起点 vs 实测落点起点容差（秒）
 const END_TOL = 0.20;      // 字幕结尾 vs 实测落点结尾容差（秒）
@@ -131,12 +132,24 @@ function syllables(text) {
   for (const ch of s) out.push(CJK.test(ch) ? (PINYIN_MAP.get(ch) || ch) : ch);
   return out;
 }
-// 拼音音节级相似度（两边都只取中文音节；分母取较长者 → 防止「窗口里只有半句」蒙混过关）
+// 拼音音节级相似度，拆成三个数：
+//   cover = LCS / 台词音节数 → 窗口里有没有把**这句话**说出来（覆盖率）
+//   prec  = LCS / ASR 音节数 → 窗口里说的是**不是就是这句话**（专一度）
+//   sim   = LCS / max(两边)   → 合并口径（展示用）
+// 为什么不能只看 sim：「窗口里只有半句」和「窗口里是整句 + 另外一句」会被混为一谈。
+//   实测 E03-05：ASR 读出「奶奶，我脑袋也摔不烂。心算没？…」——整句在里面，后面多跟了一句。
+//   sim = 12/22 = 0.545，差一点没过阈值 → 被降级成弱证据；
+//   cover = 12/12 = 1.0、prec = 12/22 = 0.55 → 应当判命中。
 function simPy(line, asr) {
   const a = syllables(line).filter((x) => CJK.test(x) || /[a-z0-9]/i.test(x));
   const b = syllables(asr).filter((x) => CJK.test(x) || /[a-z0-9]/i.test(x));
-  if (!a.length || !b.length) return 0;
-  return +(lcsLen(a, b) / Math.max(a.length, b.length)).toFixed(3);
+  if (!a.length || !b.length) return { cover: 0, prec: 0, sim: 0 };
+  const L = lcsLen(a, b);
+  return {
+    cover: +(L / a.length).toFixed(3),
+    prec: +(L / b.length).toFixed(3),
+    sim: +(L / Math.max(a.length, b.length)).toFixed(3),
+  };
 }
 
 // ---------- ffmpeg / 音频 ----------
@@ -228,9 +241,9 @@ function splitLong(text, maxChars = 15) {
 // located:{ok, win, mode, asr, sim}  从音频实测出来的这句的落点
 // onset:  起点 ±ONSET_TOL 内最近的稳定语音突发（没有则 null）
 function decideEntry(entry, line, content, located, onset) {
-  // ① 内容证据
-  if (content && content.sim >= SIM_CONTENT)
-    return { verdict: 'PASS', reason: `内容核验命中（拼音相似度 ${content.sim}）` };
+  // ① 内容证据：窗口里既要把这句话说出来（cover），又要说的就是这句话（prec）
+  if (content && content.cover >= SIM_CONTENT && content.prec >= SIM_PREC)
+    return { verdict: 'PASS', reason: `内容核验命中（覆盖 ${content.cover} / 专一度 ${content.prec}）` };
   // ② 定位证据
   if (located && located.ok && located.win.length) {
     const L0 = located.win[0][0];
@@ -258,7 +271,7 @@ function decideEntry(entry, line, content, located, onset) {
     return { verdict: 'WARN', reason: `ASR 不可判读（短句/喊声，或窗口里是邻句渗入的字），仅有开口落点弱证据（突发 ${onset.s.toFixed(2)}—${onset.e.toFixed(2)} F0稳定 ${(onset.stab * 100).toFixed(0)}%）` };
   // ④ 起点附近根本没有语音突发 → 字幕压在一段非语音上
   if (content && hasCJK(content.asr))
-    return { verdict: 'FAIL', reason: `窗口里是别的中文：「${content.asr}」（本句「${line}」相似度 ${content.sim}），且字幕起点不在任何语音突发上` };
+    return { verdict: 'FAIL', reason: `窗口里是别的中文：「${content.asr}」（本句「${line}」覆盖 ${content.cover} / 专一度 ${content.prec}），且字幕起点不在任何语音突发上` };
   return { verdict: 'FAIL', reason: 'ASR 不可判读，且字幕起点附近没有稳定语音突发' };
 }
 
@@ -280,7 +293,7 @@ const SELFTEST_CASES = [
     expect: 'PASS',
     run: () => decideEntry(
       { start: 4.07, end: 5.66 }, '已录屏。',
-      { sim: simPy('已录屏。', '一路平安'), asr: '一路平安' },
+      { ...simPy('已录屏。', '一路平安'), asr: '一路平安' },
       { ok: true, win: [[4.12, 5.03]], mode: 'burst' },
       { s: 4.12, e: 5.03, stab: 0.79 },
     ),
@@ -330,7 +343,7 @@ const SELFTEST_CASES = [
     expect: 'PASS',
     run: () => decideEntry(
       { start: 9.02, end: 9.82 }, '好吃吗？',
-      { sim: simPy('好吃吗？', '好吃吗'), asr: '好吃吗' },
+      { ...simPy('好吃吗？', '好吃吗'), asr: '好吃吗' },
       { ok: true, win: [[9.07, 9.7]], mode: 'burst' },
       { s: 9.07, e: 9.7, stab: 0.74 },
     ),
@@ -340,7 +353,7 @@ const SELFTEST_CASES = [
     expect: 'PASS',
     run: () => decideEntry(
       { start: 5.65, end: 10.0 }, '泡面没白吃啊，这叫负重训练！',
-      { sim: simPy('泡面没白吃啊，这叫负重训练！', '泡面没白吃啊，这叫负重训练！'), asr: '泡面没白吃啊，这叫负重训练！' },
+      { ...simPy('泡面没白吃啊，这叫负重训练！', '泡面没白吃啊，这叫负重训练！'), asr: '泡面没白吃啊，这叫负重训练！' },
       { ok: true, win: [[5.62, 9.88]], mode: 'burst' },
       { s: 5.62, e: 9.88, stab: 0.8 },
     ),
@@ -351,17 +364,19 @@ function runSelftest() {
   console.log('=== 字幕锚点判据自检（已知缺陷样本）===');
   let bad = 0;
   // 相似度函数自检：NaN 会让所有条目变成「窗口里是别的中文」，必须当场发现
+  // 探针格式：[台词, ASR文本, 最小 cover, 最小 prec]
   const SIM_PROBES = [
-    ['已录屏。', '一路平安', 0.55],           // 同音：拼音级必须命中
-    ['减肥第七天，就吃一根面……', '减肥第七天 就吃一根面', 0.55],  // 全同：必须命中
-    ['好吃吗？', '好吃吗', 0.55],
-    ['儿砸！', 'Help me!', 0],                // 短喊声：ASR 判读不了，必须是 0 而不是 NaN
+    ['已录屏。', '一路平安', 0.55, 0.45],           // 同音：拼音级必须命中
+    ['减肥第七天，就吃一根面……', '减肥第七天 就吃一根面', 0.55, 0.45],  // 全同：必须命中
+    ['好吃吗？', '好吃吗', 0.55, 0.45],
+    ['奶奶，我脑袋也摔不烂……', '奶奶，我脑袋也摔不烂。心算没？你汉字、声母都背得', 0.55, 0.45], // 整句在、后面多跟一句（E03-05 实测）
+    ['儿砸！', 'Help me!', 0, 0],                // 短喊声：ASR 判读不了，必须是 0 而不是 NaN
   ];
-  for (const [line, asr, min] of SIM_PROBES) {
+  for (const [line, asr, minCover, minPrec] of SIM_PROBES) {
     const v = simPy(line, asr);
-    const ok = Number.isFinite(v) && v >= min;
+    const ok = Number.isFinite(v.cover) && Number.isFinite(v.prec) && v.cover >= minCover && v.prec >= minPrec;
     if (!ok) bad++;
-    console.log(`  ${ok ? '✓' : '✗'} 相似度「${line}」↔「${asr}」= ${v}（期望 ≥ ${min} 且非 NaN）`);
+    console.log(`  ${ok ? '✓' : '✗'} 相似度「${line}」↔「${asr}」= 覆盖${v.cover}/专一${v.prec}（期望 ≥${minCover}/≥${minPrec} 且非 NaN）`);
   }
   for (const c of SELFTEST_CASES) {
     let r;
@@ -432,12 +447,12 @@ function run() {
         for (let j = 0; j < entries.length; j++) {
           const line = entries[j];
           const fullSim = simPy(line, fullAsr);
-          if (fullSim < SIM_LOCATE) { located[j] = { ok: false, win: [], mode: 'burst', reason: `整镜 ASR 未命中本句（sim=${fullSim}）` }; continue; }
+          if (fullSim.cover < SIM_LOCATE) { located[j] = { ok: false, win: [], mode: 'burst', reason: `整镜 ASR 未命中本句（cover=${fullSim.cover}）` }; continue; }
           const hits = [];
           for (let k = gi; k < burstAsr.length; k++) {
             const b = burstAsr[k];
             const v = simPy(line, b.asr);
-            if (v >= SIM_ASSIGN) hits.push({ s: b.s, e: b.e, v, mode: 'burst' });
+            if (v.cover >= SIM_ASSIGN) hits.push({ s: b.s, e: b.e, v: v.cover, mode: 'burst' });
           }
           if (!hits.length) {
             // 2s 滑窗兜底（粗定位）
@@ -445,7 +460,7 @@ function run() {
             for (let t = 0; t + 2.0 <= 10.001; t += 0.5) {
               const a = asrOf(cut(file, t, t + 2.0, T(`${s.segment}-sw${t}.toFixed(1)}.mp3`)), `${path.basename(file)}|sw${t.toFixed(1)}`);
               const v = simPy(line, a);
-              if (!best || v > best.v) best = { v, a, t };
+              if (!best || v.cover > best.v) best = { v: v.cover, a, t };
             }
             if (best && best.v >= SIM_ASSIGN) {
               const st = Math.max(0, best.t), en = Math.min(10, best.t + 2.0);
@@ -488,12 +503,12 @@ function run() {
         const cutSt = inside.length ? Math.max(0, Math.min(...inside.map((b) => b.s)) - 0.15) : cs;
         const cutEn = inside.length ? Math.min(10, Math.max(...inside.map((b) => b.e)) + 0.15) : ce;
         const cAsr = asrOf(cut(file, cutSt, cutEn, T(`${s.segment}-e${j}.mp3`)), `${path.basename(file)}|e${j}-${cutSt.toFixed(2)}-${cutEn.toFixed(2)}`);
-        const content = { sim: simPy(line, cAsr), asr: cAsr };
+        const content = { ...simPy(line, cAsr), asr: cAsr };
         const onset = bursts.find((b) => Math.abs(b.s - cs) <= ONSET_TOL) || null;
         const r = decideEntry({ start: cs, end: ce }, line, content, located[j], onset);
         perSeg.push({ j, ...r, cs, ce, content, located: located[j] });
         const tag = r.verdict === 'PASS' ? '✓' : r.verdict === 'WARN' ? '!' : '✗';
-        console.log(`  ${tag} ${s.segment} 句${j + 1} ${cs.toFixed(2)}—${ce.toFixed(2)} sim=${content.sim} 「${line}」 → ${r.verdict}：${r.reason}`);
+        console.log(`  ${tag} ${s.segment} 句${j + 1} ${cs.toFixed(2)}—${ce.toFixed(2)} 覆盖${content.cover}/专一${content.prec} 「${line}」 → ${r.verdict}：${r.reason}`);
         if (r.verdict !== 'PASS') console.log(`      内容切片 ASR: ${cAsr || '(空)'}`);
       }
 
