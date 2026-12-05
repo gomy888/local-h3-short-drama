@@ -258,6 +258,119 @@ the boy leans forward on his toes to look at the banknotes spread on the coffee 
   （`the man on the left` / `the boy in the middle` / `the woman on the right`），
   后面全部用代词 → 全程三人、不复制、嘴全闭。
 
+## 集合指代：定位不能用「the pair / them / both of them」
+
+同一段 `act` 里，**集合指代**（`the pair` / `the couple` / `the two of them` / `both of them` / `them`）
+不能用来给人物做**空间定位**或当**动作主语**。
+
+### 为什么危险
+
+`the pair` 是**参照物**——模型必须先凭空造出「这一对」才能满足方位关系，
+于是双人镜渲出**三个人**（《我们家超吵》E04-09 v8：多出来那位黑发无围裙的女人，
+正好对应动作段里那句**没提到围裙**的文本描述 → 模型按文本造一个实体、再照参考图造一个）。
+详见 **references/incidents.md 2.23**。
+
+### 界线：元陈述（安全） vs 场景内指代（危险）
+
+| 写法 | 判定 | 例子 |
+|---|---|---|
+| 集合词出现在**约束句**里 | ✅ 安全 | `both of them are visible together in one frame and never leave it` |
+| 集合词出现在**空间定位**里 | ❌ 危险 | `stands on the left of the pair`、`between the two of them` |
+| 集合词作**动作/状态主语** | ❌ 危险 | `the two of them standing side by side` |
+| 复数代词 `them` 作参照 | ❌ 危险 | `in front of them`、`behind them` |
+
+### 写法
+
+- ✅ 定位一律**具名互指**：
+
+  ```
+  stands at the left side of the frame, immediately beside the woman
+  stands at the right side of the frame, immediately beside the boy
+  ```
+
+  （互指不是二次定位，不违反「每人只定位一次」。）
+- ✅ 集合词只留在约束句里，并**与 Cast 人数一致**：
+
+  ```
+  the boy and the woman are the only two people in this frame and they stand shoulder to shoulder
+  ```
+
+  集合指代若自带数字，数字**必须等于 Cast 人数**
+  （E05-06 两人镜写过 `all four of them` → 文本自相矛盾，模型按错的数量渲人）。
+
+### 渲前机械判据
+
+```
+node scripts/prescan-dangling-ref.mjs <shots.json>
+node scripts/prescan-dangling-ref.mjs --selftest
+```
+
+`[D]` 方位参照集合词（高）/ `[D2]` 集合词作动作主语（中）/ `[D3]` 复数代词作参照（中）/
+`[N]` 数量与 Cast 矛盾（高）。
+
+## 无台词镜的闭口约束：集合句不够，要个体级 + 静态锚点 + 拉远景别
+
+无台词镜里写 `every mouth in this frame is closed, nobody is speaking and nobody is shouting`
+**不足以保证全程闭嘴**。《我们家超吵》E02-07 v7 已在动作段写死这句与
+`his jaw clamped shut and his lips pressed into a tight line`，
+脸部放大带仍在 **f112—f148 张嘴**（f136/f144 露齿）；
+而 v6（65mm 中景）全程闭口 ✅ → 是**推近过程中模型自行「表演」**，
+集合级闭口句在长时间轴上会被稀释，脸越推近越显眼。
+
+### 三管齐下
+
+1. **景别拉远 + 深焦**：`Medium wide shot, eye level, 35mm lens, deep focus`（同 E02-03 / E03-07 / E04-09）。
+2. **静态锚点**：`holding a completely still frozen pose like a statue for the whole shot`。
+3. **个体级 + 时间域的唇线约束**：
+
+   ```
+   his jaw clamped shut and his lips sealed together in a tight line that does not move at all
+   from the first frame to the last frame
+   his lips never part and no mouth in this frame ever opens
+   ```
+
+### 验收
+
+**整帧带缩到 0.16 判不了嘴型** —— 必须用**脸部放大带**（每 4—8 帧一格、原分辨率）逐格看嘴。
+抽帧时间点选错会把「有缺陷」看成「没问题」。详见 **references/incidents.md 2.24**。
+
+## 画面内文字：道具会自造 UI 与伪文字
+
+H3 会给画面里的道具**自造界面与伪文字**：
+
+- 手机屏上自造直播 UI（大数字 + 小字 + 彩色圆按钮）—— 手机**不在 refs 里**时最严重（E03-06）。
+- 墙上的公告栏写成乱码笔画（E02-07 v7）。
+- 书封面乱码（E04-03）。
+
+### 写法
+
+1. 道具**不在 refs 里就不要让它带界面**，或让它**背面朝镜头**：
+
+   ```
+   the phone in her hand is turned with its plain dark back facing the camera
+   so that its screen is never visible at all
+   ```
+
+2. 全画面禁字：
+
+   ```
+   there is no writing, no number, no letter, no icon, no logo, no caption
+   and no text of any kind anywhere in this frame
+   ```
+
+3. 书 / 黑板 / 墙面这类**大片平面**：
+
+   ```
+   a plain clean surface with no writing, no numbers, no letters, no symbols and no drawings on it
+   ```
+
+### 判据
+
+`verify-episode.mjs` 的「画面内大字/数字牌」会**误报**（深色手机背面被判成数字牌）；
+`panel-scan-ep.py` 的白块判据会**误报**（白墙 + 发光灯环）。
+**告警必须裁图放大目视定性** —— 真缺陷（E03-06 的手机数字）和误报长得很像。
+详见 **references/incidents.md 2.25**。
+
 ## 多人同框：通用约束不够，必须在 act 段写具体约束
 
 `Layout`（禁拼版 + 禁拓扑）与 `Cast`（肯定式人数）是**通用约束**，能挡住大部分复制，

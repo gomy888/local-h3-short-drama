@@ -274,6 +274,41 @@ in a guilty, hushed tone, at a slow, careful pace whispers: <d>[Chinese] 减肥�
   写法：第二动作用 `and he ...` 挂在同一句里；共享同一物体用 `the same banknotes` 指代。
   对照：E03-07 v4 每人只定位一次 → 全程三人不复制。
   详见 **references/prompt-spec.md「每个人只『定位』一次」** 与 **references/incidents.md 2.22**。
+- **★★★ 集合指代（the pair / the two of them / both of them / them）不能用来给人物做定位（红线）**：
+  `the pair` / `the couple` 是**空间参照物** —— 模型必须先凭空造出「这一对」才能满足方位关系，
+  于是双人镜渲出**三个人**（E04-09 v8：多出来那位黑发无围裙的女人，
+  正好对应动作段里那句**没提到围裙**的文本描述 → 模型按文本造一个实体、再照参考图造一个）。
+  同类高危：`between the two of them` / `the two of them standing side by side` / `in front of them`。
+  **安全用法**：集合词只出现在**元陈述约束句**里
+  （`both of them are visible together in one frame and never leave it`）—— 那是在约束，不是在定位。
+  **数量必须与 Cast 一致**：E05-06 两人镜的动作段里写着 `all four of them lunging after the machine`
+  → 文本自相矛盾，模型会按错的数量渲人。
+  写法：定位一律**具名互指**（`the boy` ↔ `the woman`），集合词只留给约束句。
+  渲前机械扫描：`scripts/prescan-dangling-ref.mjs <shots.json>`
+  （`[D]` 方位参照 / `[D2]` 集合词作动作主语 / `[D3]` 复数代词作参照 / `[N]` 数量矛盾；`--selftest` 自检 8 例）。
+  详见 **references/prompt-spec.md「集合指代」** 与 **references/incidents.md 2.23**。
+- **★★ 无台词镜的「集合级」闭口约束会在长轴推近中段失效（红线）**：
+  E02-07 v7 动作段已经写了 `every mouth in this frame is closed, nobody is speaking and nobody is shouting`，
+  仍在 **f112—f148（4.6—6.2s）张嘴**，f136/f144 露齿；而同一句约束在 v6（65mm 中景）全程闭口 ✅。
+  差别是 **v7—v8 的推近过程里模型自行「表演」** —— 静态人物 + 直视前方 = 空白表演空间，
+  集合级闭口句在长时间轴上会被稀释。
+  处置三管齐下：① **景别拉远 + 深焦**（35mm 中广角深焦，同 E02-03 / E03-07 / E04-09）
+  ② 加**静态锚点** `holding a completely still frozen pose like a statue for the whole shot`
+  ③ 嘴部改成**个体级 + 明确时间域**：`his lips sealed together in a tight line that does not move at all
+  from the first frame to the last frame` + `his lips never part`。
+  **验收必须用脸部放大带**：整帧带缩到 0.16 判不了嘴型（`scripts/` 外置 `face-strip.py`，
+  每 4—8 帧一格原分辨率）。详见 **references/prompt-spec.md「无台词镜的闭口约束」** 与
+  **references/incidents.md 2.24**。
+- **★★ H3 会给画面里的道具自造 UI / 伪文字（红线）**：手机直播屏上自造大数字 + 彩色圆按钮
+  （E03-06：手机**不在 refs 里** → 模型凭空造了一台机，自带直播 UI）、
+  教室墙上的公告栏写成不可读的乱码笔画（E02-07 v7）、教辅书封面乱码（E04-03）。
+  处置：道具**不在 refs 里就不要让它带界面**（或让它背面朝镜头）；
+  act 段写死 `there is no writing, no number, no letter, no icon, no logo, no caption and no text
+  of any kind anywhere in this frame`；书/黑板/墙面这类大片平面要写 `a plain clean surface with no writing,
+  no numbers, no letters, no symbols and no drawings on it`。
+  判据 `verify-episode.mjs` 的「画面内大字/数字牌」会**误报**（深色手机背面被判成数字牌），
+  告警必须**裁图放大目视定性**。详见 **references/prompt-spec.md「画面内文字」** 与
+  **references/incidents.md 2.25**。
 - **多人同框的复制类缺陷，通用约束挡不住，必须在 act 段写具体约束（红线）**：
   `Layout`（禁拼版/禁拓扑）和 `Cast`（肯定式人数）都写全了，H3 仍会
   ① 三人以上同框 + 相同表情 + 大特写把脸填满 → **复制出第 N+1 个人**；

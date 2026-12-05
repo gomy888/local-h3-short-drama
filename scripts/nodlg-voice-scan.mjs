@@ -115,6 +115,11 @@ const EMOTION_CUES = [
   [/\bwide[-\s]eyed\b/i, '情绪词 wide-eyed → 经典「震惊脸」→ 改成 raised eyebrows / eyes wide but lips pressed shut'],
   [/\b(?:shock(?:ed)?|astonish(?:ed)?|amaz(?:ed|ement)|stunned|stupefied|horrified)\b/i, '情绪词 shock/astonished → 经典「震惊张大口」→ 改成只写眉眼与闭嘴唇'],
   [/\b(?:gasp(?:s|ed|ing)?|wail(?:s|ing|ed)?|scream(?:s|ing|ed)?|shout(?:s|ing|ed)?|yell(?:s|ing|ed)?|cheer(?:s|ing|ed)?|chuckl(?:e|es|ing)|giggl(?:e|es|ing)|delight(?:ed)?|thrill(?:ed)?)\b/i, '情绪词 → H3 渲成大张嘴 → 改成 lips pressed shut 的静态状态'],
+  // 2026-12-05 E04-03 实测补漏：「眼睛变大」与「不信」同样会带出张口惊讶脸
+  [/\beyes\s+(?:go(?:ing)?|get(?:ting)?)\s+wide\b/i, '情绪词「眼睛瞪大」→ H3 渲成张口惊讶脸 → 改成只写眉眼与闭嘴唇'],
+  [/\b(?:big|broad|wide|round)\s+eyes\b/i, '情绪词「big eyes」→ H3 渲成张口惊讶脸 → 改成只写眉眼与闭嘴唇'],
+  [/\bin\s+(?:disbelief|disappointment|amazement|astonishment|surprise|confusion)\b/i, '情绪词 in disbelief 等 → H3 渲成张口惊讶脸 → 改成只写眉眼与闭嘴唇'],
+  [/\beyes\s+full\s+of\b/i, '情绪词「眼里满是…」→ H3 渲成张口惊讶脸 → 改成只写眉眼与闭嘴唇'],
 ];
 
 function blankNonVocal(text) {
@@ -200,6 +205,8 @@ function selftest() {
     ['E02-04 情绪词', mk('E02-04', 'a chair scraping back, a ripple of turning heads', 'he springs to his feet with a proud beam on his face, one hand raised')],
     ['E03-07 情绪词', mk('E03-07', 'a cascade of notification chimes', 'the three of them look at the phone with wide eyes and their mouths pressed shut in shock')],
     ['E05-03 情绪词', mk('E05-03', 'a pillow thump', 'the boy grins back at his father')],
+    ['E04-03 旧版（big eyes）', mk('E04-03', 'a rustle of turning pages, then a scatter of banknotes on the floor', 'a thick stack of red banknotes bursts out and fans all over the floor around him, his big eyes going wide')],
+    ['E04-03 旧版（in disbelief）', mk('E04-03', 'a rustle of turning pages', 'the boy looks down at the money on the floor in disbelief')],
   ];
   const GOOD = [
     ['E01-08 新版', mk('E01-08', 'birdsong, morning air, four pairs of feet on a rubber track', 'a man runs on the track with his arms flailing and his jaw clenched shut in a stubborn grimace')],

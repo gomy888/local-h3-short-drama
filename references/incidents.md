@@ -475,6 +475,102 @@
 - **沉淀**：**「每人只定位一次」是多人同框 act 段的硬写法**，
   与 2.21 的「refs 顺序 ≡ 叙述顺序」合起来，构成多人同框镜的两条前置硬约束。
 
+### 2.23 集合指代 = 凭空多出一组人（我们家超吵 ep04 E04-09 / ep05 E05-06，2026-12-05）
+
+- **现象**：E04-09 v8（已修好 2.21 的绑定顺序、2.22 的「每人只定位一次」）仍然渲出**三个人**：
+  男孩（红领巾）+ 一位**黑发、米色衣服、没有围裙**的女人 + 一位白围裙女人。
+  那位多出来的女人**不匹配任何角色卡**（王秀兰＝银发红衣；李芸＝米色衬衫＋白围裙＋手臂交叉），
+  场景卡 S01 也干净无人物 —— 她是**照着动作段的文本描述**长出来的。
+- **根因**：方位参照用了**集合指代**：
+
+  ```
+  a small 10-year-old Chinese schoolboy ... stands on the left of the pair with both arms hanging straight down at his sides
+  a 39-year-old Chinese woman ... stands on the right of the pair with her arms folded across her chest
+  ```
+
+  `the pair` 是一个**参照物**，而画面里此刻还没有「这一对」——
+  模型必须先凭空造出一对，才能满足方位关系。
+  它造的那一对 = 「文本里那句没提到围裙的女人」＋「参考图里的李芸」。
+  **文本与参考图不一致 = 多一个实体**（text 造一个、图造一个）。
+- **全量证据**：81 镜扫描，`the pair` **只出现在 E04-09 一镜**，且恰好就是失败的那一镜。
+  其它镜用的是 `both of them` / `the two of them`，且都出现在**元陈述约束句**里
+  （`both of them are visible together in one frame from the very first moment and never leave it`），
+  对照组 E04-05 双人镜已验收通过 ✅。
+- **安全 vs 危险的界线**：
+  - ✅ 安全：集合词出现在**元陈述**（关于「他们」的约束）—— `visible / one frame / never / exactly / only`。
+  - ❌ 危险：集合词出现在**场景内指代**（定位 / 动作 / 状态）：
+    `between the two of them` / `the two of them standing side by side` / `in front of them` / `behind them`。
+- **★ 数量矛盾是同一个坑的另一面**：E05-06 动作段写
+  `all four of them lunging after the machine in unison`，而这一镜的 Cast 是 **exactly two people**
+  —— 文本自相矛盾，模型会按错的数量渲人。
+  全库扫描：数量矛盾只有这一处（2 人镜写「四个人」）。
+- **处置**：
+  1. 定位一律**具名互指**：`the boy` ↔ `the woman` / `the man`，不用 `the pair` / `them`。
+  2. 集合词只保留在**约束句**里。
+  3. 集合指代若自带数字，数字**必须等于 Cast 人数**。
+  4. 文本里的人物服装描述要**锚回参考图**（`the same beige shirt and the same crisp white apron
+     with a tied bow at the waist as in <Picture 2>`），避免文本与图各造一个。
+- **渲前机械判据**：
+
+  ```
+  node scripts/prescan-dangling-ref.mjs <shots.json>
+  node scripts/prescan-dangling-ref.mjs --selftest
+  ```
+
+  `[D]` 方位参照集合词（高）/ `[D2]` 集合词作动作主语（中）/ `[D3]` 复数代词作参照（中）/
+  `[N]` 集合词自带数字与 Cast 人数矛盾（高）。自检 8 例。
+
+### 2.24 无台词镜的闭口约束会在长轴推近中段漂移（我们家超吵 ep02 E02-07，2026-12-05）
+
+- **现象**：E02-07 v7 的动作段已经写死
+  `his jaw clamped shut and his lips pressed into a tight line` +
+  `every mouth in this frame is closed, nobody is speaking and nobody is shouting`，
+  脸部放大带（30 格，每 8 帧一格）仍然抓到 **f112 / f128 / f136 / f144 张嘴**，
+  f136、f144 张得很大并露齿（约 4.6—6.2s）。
+- **关键对照**：v6（**65mm 中景浅景深**）同一套闭口约束**全程闭口** ✅。
+  也就是说**不是提示词缺约束**，是**推近过程中模型自行「表演」**：
+  静态人物 + `looking straight ahead` = 空白表演空间，模型用口型运动来「演活」他；
+  集合级闭口句（`every mouth ... closed`）在长时间轴上会被稀释，
+  而且镜头越推近，脸越大、口型越显眼。
+- **处置三管齐下**（v8 改法，三条都有同源已验证配方）：
+  1. **景别拉远 + 深焦**：65mm 中景 → `Medium wide shot, eye level, 35mm lens, deep focus`
+     （同 E02-03 / E03-07 / E04-09）→ 脸变小 → 口型对分辨率的要求下降。
+  2. **静态锚点**：`holding a completely still frozen pose like a statue for the whole shot`
+     （E04-09 v8/v9 同款）。
+  3. 嘴部改成**个体级 + 明确时间域**：
+     `his lips sealed together in a tight line that does not move at all from the first frame to the last frame`
+     + `his lips never part and no mouth in this frame ever opens`。
+- **★ 验收口径**：**整帧带缩到 0.16 判不了嘴型**。
+  必须用**脸部放大带**（每 4—8 帧一格、原分辨率）逐格看嘴有没有洞；
+  抽帧时间点选错会把「有缺陷」看成「没问题」。
+- **沉淀**：无台词镜的闭口约束不能只写集合句，
+  **要同时有「个体级唇线描述 + 静态锚点 + 拉远景别」**。
+
+### 2.25 H3 会给道具自造 UI / 伪文字（我们家超吵 ep03 E03-06 / ep02 E02-07 / ep04 E04-03，2026-12-05）
+
+- **现象（三处，同一个机制）**：
+  - **E03-06**：奶奶手里的**手机屏上**出现一个大号数字（看着像「1」/「1人」）+ 一行小字 + 4 个彩色圆按钮
+    —— 典型的自造「直播观看人数 / 点赞」UI。放大裁图确认是**真缺陷**。
+    根因：**手机不在这一镜的 refs 里**（refs = 王秀兰 + 环形灯 + 场景 S01）→ 模型凭空造了一台手机，
+    自造的手机自带 UI。
+  - **E02-07 v7**：教室**墙上的公告栏**被写成不可读的乱码笔画（每「字」是几道竖线）。
+  - **E04-03**：教辅书**封面**乱码（该镜只留一本书后已消除）。
+- **处置**：
+  1. 道具**不在 refs 里就不要让它带界面**；或让它**背面朝镜头**
+     （`the phone in her hand is turned with its plain dark back facing the camera so that its screen is never visible at all`）。
+  2. act 段写死全画面禁字：`there is no writing, no number, no letter, no icon, no logo, no caption
+     and no text of any kind anywhere in this frame`。
+  3. 书 / 黑板 / 墙面这类**大片平面**要写 `a plain clean surface with no writing, no numbers,
+     no letters, no symbols and no drawings on it`（E02-07 黑板、E04-03 书封面同款，已验证有效）。
+- **★ 判据的两个方向都要防**：
+  - `verify-episode.mjs` 的「画面内大字/数字牌」会**误报**：
+    E03-07 报 `x539-641, y429-639 × 连续36帧`，裁图放大是**男孩手里的手机背面**（深色壳 + 摄像头模组），没有文字。
+  - `panel-scan-ep.py` 的白块判据会**误报**：E03-06 峰值 0.0511（阈值 0.05），
+    但那块是**白墙 + 发光的环形灯**（bbox 224,102,313,434，块内深色像素占 36.6%，
+    是环形灯把白墙围出来的连通块），**不是漫画分页白纸底**。
+  - 结论：**告警必须裁图放大目视定性**，不能只看分数就判废片；
+    也不能因为「上次是误报」就跳过告警 —— 真缺陷（E03-06 的手机数字）也长样。
+
 ## 三、队列与作业管理
 
 ### 3.1 XPU DEVICE_LOST 清空队列（本地已发生 3 次：11-22、11-24、12-04）
