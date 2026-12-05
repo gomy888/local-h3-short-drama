@@ -245,6 +245,8 @@ in a guilty, hushed tone, at a slow, careful pace whispers: <d>[Chinese] 减肥�
   后期压掉呓语后该镜只剩 −40～−60dBFS 的房间声，而画面上嘴还在动 →
   观众听到「嘴动没声音」。**原片里没有喘息，后期救不回来，只能两侧同时改**：
   提示词去掉发声线索 + 动作段把嘴闭上（`lips pressed shut` / `jaw clenched shut`）。
+  判据：`scripts/nodlg-voice-scan.mjs <shots.json>`（扫描无台词镜的 `Ambience` 与动作段里的人声/张嘴线索；
+  `--selftest` 内置 10 条已知坏样例 + 5 条好样例；机器声与风的拟声不算人声，不误报）。
   详见 **references/prompt-spec.md「无台词镜」** 与 **references/incidents.md 2.16**。
 - **字幕锚点不能取「VAD 的第一个突发」**：VAD 只看能量/谐波，撞击、关门、道具落地
   同样有谐波结构，会被判成「有人声」。锚到音效上 → 字幕早出现好几秒，

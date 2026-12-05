@@ -268,6 +268,7 @@ node scripts/subtitle-anchor.mjs --shots "<shots.json>" --shots-dir "<成片根>
 | `scripts/voice-check.mjs` | 对白声线判据：音色跨镜漂移 / 同镜双说话人 / 语调与语速矛盾。`--selftest` 自带阳性对照 |
 | `scripts/voice-rate.py` | 从**字幕时间轴**实测每镜实际语速（字/秒），对目标档位判定 |
 | `scripts/voice-prompt.mjs` | 声线短语生成 + 提示词注入（纯函数，字段缺失时逐字不变）。支持 `toneOnly` 与同镜逐句语气 |
+| `scripts/nodlg-voice-scan.mjs` | **无台词镜发声线索扫描**：H3 在无 `<d>` 的镜上会把 breathing/panting/sigh/hum/muttering/laughter/电视人声渲染成**无语义呓语**（不是喘息），后期压掉后该镜只剩房间声，而画面嘴还在动 → 「嘴动没声音」。本脚本扫描 `Ambience` 与动作段里的人声/张嘴线索并给出改法；机器声（冰箱压缩机 humming）、风的拟声不算人声，不误报。`--selftest` 内置 10 条已知坏样例 + 5 条好样例 |
 | `scripts/voice-prompt.selftest.mjs` | 注入器行为自检（8 项：向后兼容 / toneOnly / 逐句语气 / 幂等 / 台词零改动） |
 | `scripts/q-peek.mjs` | 按 `number` 排序查看队列，确认插队是否生效（`/queue` 返回的是 heap 数组，不排序） |
 | `scripts/verify-line-fingerprint.mjs` | 台词逐字指纹锁：比对分镜 `<d>` 与原始台词表。builder 的「不重不漏」不校验逐字 |
@@ -280,6 +281,8 @@ python scripts/mix-bgm.py "<合集字幕版.mp4>" "<bgm.mp3>" "<out.mp4>" --srt 
 python scripts/voice-rate.py "<第01集.srt>" "<shots.json>" --profile "<voice-profile.json>"
 node   scripts/voice-check.mjs "<shots.json>" --profile "<voice-profile.json>"
 node   scripts/voice-check.mjs --selftest
+node   scripts/nodlg-voice-scan.mjs "<shots.json>"
+node   scripts/nodlg-voice-scan.mjs --selftest
 node   scripts/voice-prompt.selftest.mjs
 node   scripts/subtitle-anchor.mjs --selftest
 python scripts/vad.py --scores "<成片/第01集/E01-04_E01-04_00001_.mp4>"
