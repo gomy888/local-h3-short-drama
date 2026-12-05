@@ -214,6 +214,50 @@ node scripts/prescan-bind-order.mjs <shots.json>     # --selftest 自检
 schoolboy/boy、grandmother… 锚定），两者不一致就报 `[B]`，并给出可直接用的改法。
 `[B2]` 表示 Cast 里有人在动作段里找不到对应称呼（绑定悬空，属中危）。
 
+## 每个人只「定位」一次：位置写两遍 = 渲成两个人
+
+同一段 `act` 里，**同一个角色只能被定位一次**（位置 + 姿态写一遍），之后再出现一律用代词
+（`he` / `she` / `the man` / `the woman` / `the boy`）。
+
+《我们家超吵》E04-09 v6 实测：act 里先后写了
+
+```
+the 10-year-old Chinese schoolboy ... on the left of the pair,
+...
+the boy leans forward on his toes to look at the banknotes spread on the coffee table
+```
+
+→ H3 把它渲成了**两个男孩**：一个按第一处站位站着，一个按第二处蹲在茶几前看钱，
+妈妈站在中间（同一句里妈妈只被定位一次，所以妈妈没被复制）。
+
+**否定式唯一性约束挡不住这个**：`there is no second boy, no second woman, no duplicated face`
+是在说「不要多一个人」，而模型是「照着第二处描述又画了一个人」——数量约束与生成动作不同源。
+
+### 写法
+
+- ✅ 一次定位 + 代词承接：
+
+  ```
+  a 10-year-old Chinese schoolboy ... stands on the left of the pair and looks down at the
+  banknotes spread on the coffee table in front of them, his jaw closed ...;
+  a 39-year-old Chinese woman ... stands on the right of the pair with her arms folded across
+  her chest and looks down at the same banknotes, her jaw closed ...
+  ```
+
+  （两个人各写一句，各自只定位一次；第二个动作用 `the same banknotes` 共享同一物体，不用代词重述。）
+
+- ❌ 同一人两处定位：
+
+  ```
+  the boy ... on the left of the pair; ... the boy leans forward on his toes to look at ...
+  ```
+
+  （第二处若必须写，用 `and he ...` 挂在同一句里，不要另起一个带角色名的主语。）
+
+- 对照组：E03-07 v4 的三人镜里每人只定位一次
+  （`the man on the left` / `the boy in the middle` / `the woman on the right`），
+  后面全部用代词 → 全程三人、不复制、嘴全闭。
+
 ## 多人同框：通用约束不够，必须在 act 段写具体约束
 
 `Layout`（禁拼版 + 禁拓扑）与 `Cast`（肯定式人数）是**通用约束**，能挡住大部分复制，

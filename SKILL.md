@@ -263,6 +263,17 @@ in a guilty, hushed tone, at a slow, careful pace whispers: <d>[Chinese] 减肥�
   渲前机械扫描：`scripts/prescan-bind-order.mjs <shots.json>`（Cast 顺序 vs 动作段角色词首次出现顺序；
   `--selftest` 内置 6 条样例）。`Cast` 行由 builder 按 refs 顺序生成，所以 Cast 顺序 == 参考顺序。
   详见 **references/prompt-spec.md「参考绑定顺序」** 与 **references/incidents.md 2.21**。
+- **★★ 同一个人在 act 里只能被「定位」一次（红线）**：多人同框时，
+  **每个角色的位置 + 姿态只写一遍，之后一律用代词**（`he` / `she` / `the man` / `the woman`）。
+  同一角色被定位两次（`the boy ... on the left of the pair` + 后面又来一句
+  `the boy leans forward ... to look at ...`）→ **H3 把它渲成两个人**：
+  E04-09 v6 渲出一个站着的男孩 + 一个蹲在茶几前的男孩（妈妈只被描述一次，所以妈妈没被复制）。
+  **否定式唯一性约束（`no second boy` / `no duplicated face`）对这类缺陷无效** ——
+  约束的是「不要多一个人」，而模型的动作是「照着第二处描述又画了一个人」，
+  **数量约束与生成动作不同源**。
+  写法：第二动作用 `and he ...` 挂在同一句里；共享同一物体用 `the same banknotes` 指代。
+  对照：E03-07 v4 每人只定位一次 → 全程三人不复制。
+  详见 **references/prompt-spec.md「每个人只『定位』一次」** 与 **references/incidents.md 2.22**。
 - **多人同框的复制类缺陷，通用约束挡不住，必须在 act 段写具体约束（红线）**：
   `Layout`（禁拼版/禁拓扑）和 `Cast`（肯定式人数）都写全了，H3 仍会
   ① 三人以上同框 + 相同表情 + 大特写把脸填满 → **复制出第 N+1 个人**；

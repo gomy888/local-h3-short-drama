@@ -442,6 +442,39 @@
   画面上人数没错、只是两人长得一样。**这类缺陷只能从「绑定顺序」上修，不能靠加约束句。**
 - **沉淀**：多人同框镜，**refs 顺序 ≡ 动作段叙述顺序**，是渲染前的硬检查项。
 
+### 2.22 同一个人被「定位」两次 = 渲成两个人（我们家超吵 ep04 E04-09，2026-12-05）
+
+- **现象**：E04-09 v6（按 2.21 修正了参考绑定顺序）渲染结果：
+  **妈妈终于出现了**（绑定顺序修复生效），画面里三个人 —— 一个穿校服的男孩站着、
+  **另一个一模一样的男孩蹲在茶几前看钱**、妈妈双臂交叉站在中间。
+  妈妈只被描述了一次，所以没被复制；**男孩被描述了两次，所以被复制了**。
+- **根因**：act 里先后给了同一个角色**两处定位**：
+
+  ```
+  the 10-year-old Chinese schoolboy ... on the left of the pair,
+  ...
+  the boy leans forward on his toes to look at the banknotes spread on the coffee table
+  ```
+
+  H3 把这两处当成**两个人**，各画一个。
+- **★ 否定式唯一性约束对这类缺陷无效**：v6 的 act 里已经写了
+  `there is no second boy, no second woman, no third person and no duplicated face`，
+  照样渲出第二个男孩 —— 因为约束的是「不要多一个人」，
+  而模型的动作是「照着第二处描述又画了一个人」。
+  **数量约束与生成动作不同源 → 数量约束无效。**
+- **处置**：
+  1. **每个角色只定位一次**（位置 + 姿态写一遍），之后一律用代词
+     （`he` / `she` / `the man` / `the woman` / `the boy`）。
+  2. 需要第二动作时用 `and he ...` 挂在同一句里，不要另起一个带角色名的主语。
+  3. 共享同一物体时用 `the same banknotes` / `the same phone` 指代，不要重述主语。
+  4. v7 改法：男孩与妈妈各写一句、各自只定位一次 + 集体闭嘴句
+     （`every mouth in this frame is closed, nobody is talking, nobody is laughing and nobody is shouting`）。
+- **对照**：E03-07 v4 的三人镜每人只定位一次
+  （`the man on the left` / `the boy in the middle` / `the woman on the right`），
+  后面全用代词 → 全程三人、不复制、嘴全闭 ✅。
+- **沉淀**：**「每人只定位一次」是多人同框 act 段的硬写法**，
+  与 2.21 的「refs 顺序 ≡ 叙述顺序」合起来，构成多人同框镜的两条前置硬约束。
+
 ## 三、队列与作业管理
 
 ### 3.1 XPU DEVICE_LOST 清空队列（本地已发生 3 次：11-22、11-24、12-04）
