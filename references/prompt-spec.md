@@ -351,6 +351,20 @@ H3 会自发**推近、变焦、改亮度**；构图一变，人物的表演就�
 
 两次**漂移时段不同** → 不是「推近」这一个原因，而是**镜头没钉死**这一类原因。
 
+### 更严重的形态：跳机位（场景地理都变了）
+
+E02-01 没写 locked-off，10 秒里换了 4 个取景：
+
+| 帧 | 取景 |
+|---|---|
+| f000 | 越过妈妈的过肩中景 |
+| f060 | 窗边空镜 |
+| f120 | 侧面近景（脸占满，嘴大张） |
+| f239 | 回到中景 |
+
+**跳机位比推近更致命**：推近只改画面大小，跳机位改的是**场景地理**，
+观众会以为换了一场戏。人物表演也跟着变（f120 爸爸嘴大张露齿）。
+
 ### 写法
 
 ```
@@ -383,6 +397,30 @@ his eyes staying on his own hands on the chair back
 ```
 
 详见 **references/incidents.md 2.26**。
+
+## 手势 / 道具名会被渲染成实物：比形状用手写「指型」
+
+H3 的先验里 `scissors` / `paper` / `knife` 是**实物名词**。
+「用手比一个形状」如果直接写道具名，模型会真的给你一把剪刀。
+
+### 症状
+
+《我们家超吵》E02-01 v1 动作段写
+`rock paper scissors gesture, the man showing scissors and the woman showing paper`
+→ f120 渲成**妈妈递过来一张纸、爸爸拿着一把真剪刀在剪纸**：
+手势没了，物件多了，还凭空多出一段动作戏。
+
+### 写法
+
+```
+the man shows a V shape made of two spread fingers and the woman shows an open flat palm
+with the fingers spread flat, these are finger gestures only and there is no object in either hand
+```
+
+- **指型描述**（V 形 / 摊开的手掌 / 握拳 / 竖起拇指）替代理具名。
+- 再补一句 **`there is no object in either hand`**，把「手上有东西」这条先验一起堵掉。
+- 「OK」「胜利」「六」这类手势同理：**别写符号名，写手型**。
+- 手指数量也给死（`two spread fingers` 而不是 `scissors`），否则模型会自己编。
 
 ## 画面内文字：道具会自造 UI 与伪文字
 

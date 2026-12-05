@@ -715,6 +715,35 @@
 - **纪律**：**检不出已知缺陷 = 判据作废**。判据报「通过」而目视发现缺陷时，
   先补的是**目视兜底清单**，不是硬凑一个检测器。
 
+### 2.31 手势 / 道具名会被渲染成实物；镜头没钉死会跳到完全不同的机位（我们家超吵 ep02 E02-01，2026-12-05）
+
+- **现象 A（手势变实物）**：E02-01 v1 的动作段写
+  `both thrusting one hand out in a rock paper scissors gesture, the man showing scissors and the woman showing paper`
+  （石头剪刀布的手势）。渲出来在 f120 变成
+  **妈妈递过来一张纸，爸爸拿着一把真剪刀在剪纸** —— 手势变成了实物工具，还凭空多出一段动作戏。
+- **现象 B（跳机位）**：同一镜 `Camera:` 行只写了 `Medium two shot, eye level, 50mm lens,
+  shallow depth of field, the hands centred`，**没有 locked-off**。渲出来 10 秒里换了 4 个取景：
+  | 帧 | 取景 |
+  |---|---|
+  | f000 | 越过妈妈的过肩中景（符合 two shot） |
+  | f060 | 窗边空镜（**场景地理都变了**） |
+  | f120 | 侧面近景（爸爸脸占满，嘴大张） |
+  | f239 | 回到中景（两人坐着） |
+   → 跳的不是「推近」，是**换机位换景别**；人物的表演跟着变（f120 嘴大张露齿）。
+- **原因**：
+  1. H3 的先验里 `scissors` / `paper` 是**实物名词**；「用手比一个形状」必须用**指型描述**表达。
+  2. `Camera:` 行的景别/焦段/景深**约束不了机位**（见 2.26），不写死就会自己换机位。
+- **处置**：
+  1. 手势写成**指型**并显式声明手上没东西：
+     `the man shows a V shape made of two spread fingers and the woman shows an open flat palm
+      with the fingers spread flat, these are finger gestures only and there is no object in either hand`。
+  2. `Camera:` 行补 locked-off（同 2.26 的写法）。**跳机位比推近更致命** ——
+     推近只改大小，跳机位改的是**场景地理**，一镜之内观众会以为换场了。
+- **沉淀**：
+  1. **凡是用手比形状的镜头，道具名换指型描述**（石头剪刀布 = V 形 + 摊开的手掌，不是 "scissors"）。
+  2. **镜头钉死是每一镜的硬约束，不是「会漂移的那几镜」的补丁** ——
+     漂移是随机的、逐镜的，指望「这次它自己会稳」不成立。
+
 ## 三、队列与作业管理
 
 ### 3.1 XPU DEVICE_LOST 清空队列（本地已发生 3 次：11-22、11-24、12-04）
@@ -765,6 +794,26 @@
 - **沉淀**：**「提交成功」不等于「提交的是你以为的那份内容」。**
   凡是从多个候选文件里挑一个的逻辑，提交后必须**回读并逐条比对实际提交的内容**
   （本项目的做法：提交后把队列里的提示词与 `shots-1-9.json` 逐字 diff，必须 0 处差异）。
+
+### 3.7 撤队列任务：`/queue {"delete":[N]}` 认的是 prompt_id，传队列号是静默失效；running 也能撤（我们家超吵 2026-12-05）
+
+- **现象**：改完提示词重新提交，旧的那条待渲任务还在队列里。
+  按队列号 `POST /queue {"delete":[52]}` → **HTTP 200 + 空 body**，但任务**一条没删**，
+  以为撤掉了，其实它照样会渲。
+- **原因**：本机 ComfyUI 0.34.0 的 `server.py` 里
+  `delete_func = lambda a: a[1] == id_to_delete` —— `a[1]` 是 **prompt_id**，不是队列号 `a[0]`。
+  传 number 时匹配不上，接口静默返回 200。这正是「静默失效」的又一形态：
+  **HTTP 200 不等于操作生效**。
+- **处置**：用 `scripts/q-cancel.mjs`（镜号 / 队列号 / prompt_id 都认），
+  内部统一换算成 prompt_id 后调 `POST /api/jobs/{prompt_id}/cancel`，
+  **撤完必须回查**该 pid 是否还在 pending / running 里。
+- **★ running 的任务也能撤**：这版 ComfyUI 有 `POST /api/jobs/{job_id}/cancel`，
+  对 pending 走 dequeue、对 running 走 interrupt（`interrupt_if_running`）。
+  旧笔记「正在跑的那一条不受影响，会跑完」**已过时**。
+  撤掉它有两个实益：省下一整镜（10—11 分钟）GPU；更重要的是
+  **陈旧提示词的出片会按 mtime 盖掉好版本**（收集脚本按 mtime 取最新，见 3.3）。
+- **沉淀**：凡是「撤销/删除类」接口，**HTTP 200 一律不算成功**，必须回查状态；
+  队列/文件类操作永远以「读回事实」为准。
 
 ## 四、环境与工具坑
 

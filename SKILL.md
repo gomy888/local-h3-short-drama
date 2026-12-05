@@ -218,7 +218,12 @@ in a guilty, hushed tone, at a slow, careful pace whispers: <d>[Chinese] 减肥�
   → 负数排最前。**重渲一律带 `--front`**，否则会排在几十条待渲任务末尾等十几个小时。
   注意只给 `front:true` 而不给显式 `number` 时同批会**倒序**跑，要自己显式给负数。
 - 改提示词后要重渲的一大批：先 `POST /queue {"clear":true}` 清掉旧 prompt 的待渲任务，再重新提交。
-  正在跑的那一条不受影响，会跑完（用的是旧 prompt，落地后按 mtime 取最新即可）。
+- **撤任务用 `scripts/q-cancel.mjs`**（镜号 / 队列号 / prompt_id 都认，撤完自动回查是否真离队）。
+  ★ 本机 ComfyUI 0.34.0 的 `POST /queue {"delete":[N]}` 匹配的是 **prompt_id**（`server.py`：
+  `lambda a: a[1] == id_to_delete`），**传队列号会 HTTP 200 但一条都没删**——静默失效。
+  ★ **正在跑的那一条也能撤**：`POST /api/jobs/{prompt_id}/cancel` 对 running 走 interrupt。
+  撤掉它省一整镜 GPU，更重要的是**陈旧提示词的出片会按 mtime 盖掉好版本**（收集脚本按 mtime 取最新）。
+  凡是「撤销/删除类」接口，**HTTP 200 不等于生效**，必须回查状态。
 - 缺镜重算用 `missing-shots.mjs`：**以 ComfyUI 实际出片目录为唯一事实来源**，不依赖任务表或内存状态。
   遇到 DEVICE_LOST 清空队列时靠它 + `--only-file=missing-shots.txt` 恢复。
 
@@ -360,6 +365,15 @@ in a guilty, hushed tone, at a slow, careful pace whispers: <d>[Chinese] 减肥�
   改法：**删掉情绪词，只留静态闭嘴状态**（`his jaw closed and his lips pressed together`）。
   判据已并入 `scripts/nodlg-voice-scan.mjs`（情绪词表 + 否定式说法不误报）。
   详见 **references/prompt-spec.md「无台词镜」** 与 **references/incidents.md 2.20**。
+- **★★ 手势 / 比形状的镜头，提示词里别写道具名（红线）**：H3 先验里 `scissors` / `paper` 是**实物名词** ——
+  石头剪刀布直接写道具名 → 模型给你一把真剪刀，还多出一段动作戏（E02-01 v1）。
+  处置：写**指型**（`a V shape made of two spread fingers`）+ 显式声明 `there is no object in either hand`。
+  详见 **references/prompt-spec.md「手势」** 与 **references/incidents.md 2.31**。
+- **★★ `Camera:` 行不写死 = 随机跳机位（红线）**：不写 locked-off 时 H3 会换机位换景别
+  （E02-01：f000 过肩中景 → f060 窗边空镜 → f120 侧面近景），**场景地理都变了**，观众以为换场。
+  处置：`Camera:` 行补 `the camera is completely locked off and never moves or zooms at any time,
+  the framing and the lighting stay identical in every single frame`。**逐镜都要写** —— 漂移是随机的。
+  详见 **references/prompt-spec.md「镜头锁死」** 与 **references/incidents.md 2.26 / 2.31**。
 - **字幕锚点不能取「VAD 的第一个突发」**：VAD 只看能量/谐波，撞击、关门、道具落地
   同样有谐波结构，会被判成「有人声」。锚到音效上 → 字幕早出现好几秒，
   等台词真念出来时屏幕上已经没有字（实测 ep03 E03-04 早 4 秒）。
@@ -390,15 +404,10 @@ in a guilty, hushed tone, at a slow, careful pace whispers: <d>[Chinese] 减肥�
 数值判据：单集验收 10 项、画面内模型文字扫描、白底/多宫格扫描（含扫**合集字幕版**）、字幕-语音同步、亮度测量。
 
 目视复核（不可省）：用 `scripts/shot-grid.py` 把一集所有分镜拼成一张总表，打开看五件事——
-
-1. 画面人数是否等于该镜 `Cast:` 行写的人数；
-2. 有没有「只有头、没有身体」的漂浮头部；
-3. 有没有同一个人被复制成两个；
-4. 有没有多宫格拼版；
-5. 有没有画面内文字。
-
-**第 2、3 条是三道数值判据的盲区**，白底/文字/多宫格扫描对人物拓扑缺陷全部失灵。
-检不出已知缺陷 = 判据作废，不能拿无效判据充当验证。
+人数是否等于该镜 `Cast:` 行、有没有「只有头没有身体」的漂浮头部、有没有人被复制成两个、
+有没有多宫格拼版、有没有画面内文字；**再查两件数值判据抓不到的**：一镜内取景有没有跳机位、
+手势有没有被渲成实物道具（清单见 **references/verification.md「目视复核」**）。
+**前五件全是数值判据的盲区**；检不出已知缺陷 = 判据作废，不能拿无效判据充当验证。
 
 **还要查第六件：同一角色跨镜是不是同一个人。**
 上面五件事全是**单镜视角**——E01-04 的父亲在那一镜里「像个人」，但和角色卡完全不是一个人
@@ -496,15 +505,4 @@ L1 资产内部 / L2 资产↔单镜 / L3 跨镜的完整三层复核见 **refer
 
 ## Windows (win32) platform notes
 
-- Shell 是 PowerShell 5.1/7。`&&` / `||` 不支持，用分号 + 显式检查 `$LASTEXITCODE`。
-- `Remove-Item` / `Copy-Item` / `Move-Item` 会被策略拦截。删文件用 `rm -- "字面路径"`（本地运行时转发到可信删除器），
-  而且 `rm` 必须是**该次调用里唯一的命令**——和其它语句写在同一次调用里会被拦（报 "targets-only trash marker"）。
-  需要备份也用 node 脚本读写，不要用 `Copy-Item`。
-- PowerShell 5.1 读无 BOM 的 `.ps1` 会按 ANSI 解码 → 中文脚本解析失败。带中文的逻辑写 `.mjs` / `.py`，
-  不要写在 `.ps1` 里。
-- `node -e` 内联脚本里 `$` 和反引号会被 PowerShell 插值破坏，含复杂转义的一律写成 `.mjs` 文件再跑。
-- `python` 不继承工作目录，跑 `measure-bright.py` / `scan-white-merged.py` 必须传**绝对路径**。
-- Node 24 的 `import()` 收绝对路径要转 `file://` URL，直接给 `D:/...` 会报 `ERR_UNSUPPORTED_ESM_URL_SCHEME`。
-- `Select-Object -First/Last` 会 EPIPE；用 Node 读文件代替。
-- `scripts/shot-grid.py` 需要 opencv + numpy，用 ComfyUI 自带的 `python_embeded\python.exe` 跑，
-  不要往系统 Python 里装依赖。`scripts/mix-bgm.py` 同样需要 numpy（VAD 人声区间分析）。
+Shell / 编码 / 路径 / Python 依赖 / ComfyUI API 的坑清单见 **references/windows-notes.md**。
