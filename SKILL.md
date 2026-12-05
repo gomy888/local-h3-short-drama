@@ -311,18 +311,33 @@ in a guilty, hushed tone, at a slow, careful pace whispers: <d>[Chinese] 减肥�
   另一条同源红线：**禁卡通符号**（`no cartoon effect, no ray of light, no emphasis mark,
   no stress line and no graphic symbol`）—— 站起来的角色被渲染成「头顶黄色震惊放射线」
   （E02-04 v3 实测）。详见 **references/prompt-spec.md「镜头锁死」** 与 **references/incidents.md 2.26**。
-- **★★ H3 会给画面里的道具自造 UI / 伪文字（红线）**：手机直播屏上自造大数字 + 彩色圆按钮
-  （E03-06：手机**不在 refs 里** → 模型凭空造了一台机，自带直播 UI）、
-  教室墙上的公告栏写成不可读的乱码笔画（E02-07 v7）、教辅书封面乱码（E04-03）。
-  处置：道具**不在 refs 里就不要让它带界面**（或让它背面朝镜头）；
-  act 段写死 `there is no writing, no number, no letter, no icon, no logo, no caption and no text
-  of any kind anywhere in this frame`；书/黑板/墙面这类大片平面要写 `a plain clean surface with no writing,
-  no numbers, no letters, no symbols and no drawings on it`。
-  判据 `verify-episode.mjs` 的「画面内大字/数字牌」会**误报**（深色手机背面被判成数字牌），
-  告警必须**裁图放大目视定性**。详见 **references/prompt-spec.md「画面内文字」** 与
-  **references/incidents.md 2.25**。
-- **多人同框的复制类缺陷，通用约束挡不住，必须在 act 段写具体约束（红线）**：
-  `Layout`（禁拼版/禁拓扑）和 `Cast`（肯定式人数）都写全了，H3 仍会
+- **★★★ H3 会给画面里的道具自造 UI 与伪文字；书本/书脊/封面这类表面，提示词里的 "no writing" 对它无效（红线）**：
+  手机直播屏自造大数字+彩色圆按钮（E03-06：手机**不在 refs 里** → 凭空造了一台机）、
+  教室公告栏乱码笔画（E02-07 v7）、
+  **书脊/书封自造成排伪中文**（E04-01 书架满屏 `科秋学肝`/`数圆数`、E04-02 书封大字 `教中L数学`、
+  E04-03 左侧书脊 —— **3/3 失败**，全都写了 `a plain clean surface with no writing ...`）。
+  已确认**不是抄参考图**（教辅书卡纯红封面无字、S01 书架也干净）→ **模型自造的先验**。
+  处置：道具不在 refs 里就别让它带界面（或背面朝镜头）；act 写全画面禁字句与
+  `a plain clean surface with no writing, no numbers, no letters, no symbols and no drawings on it`
+  —— 但对书只能当**加分项**。真解法按优先级：① **让承载文字的表面不进画**（构图才管得住）
+  ② **后期定点抹除**（`_work/erase-region.py` 矩形 inpaint；书脊区域多数镜里**静止**
+  （f0/f120/f239 三帧完全对齐）→ 固定矩形即可）③ 禁字句照写。判据「画面内大字/数字牌」
+  会**误报**（深色手机背面被判成数字牌），告警必须**裁图放大目视定性**。
+  详见 **references/prompt-spec.md「画面内文字」「承载文字的表面」** 与 **references/incidents.md 2.25 / 2.29**。
+- **★★★ 无台词镜的主体不要朝向镜头：嘴型不可读才是确定性过关（红线）**：
+  H3 的 Ref2VA 在**看得见的人脸**上总会生成说话类口型，负面约束压不住：E02-07 v7→v9 连上三套配方
+  （定格雕像+颌锁+时间域闭口+镜头锁死+无第二人），v9 脸部放大带 60 格里**约 40 格仍在张嘴**；E02-04 v4 同型失败
+  → 提示词层面已**无牌可出**，别再换措辞烧 GPU。处置：**让脸不朝向镜头，或小到不可读** ——
+  背影（`seen entirely from behind ... his face turned completely away from the camera and never visible
+  at any moment of this shot`）/ 24mm 远景（人小到嘴型不可辨）/ 换成手部道具特写；
+  有旁听者的镜把旁听者也写成沉默不笑（旁边的人在笑会带出主人口型）。
+  详见 **references/prompt-spec.md「无台词镜的主体朝向」** 与 **references/incidents.md 2.28**。
+- **★★ 判据盲区：两档文字检测对「彩色竖排伪文字」结构性漏检（红线）**：
+  ep04 验收报「全部通过」而 E04-01 满屏书脊伪中文 —— 两档 **0 命中**；
+  **通用文字检测器实测不可行**（暖气片栅格/窗棂/树叶/远处楼房窗全是规则小亮块，误报源同样强）
+  → **不要把通用文字检测当判据**，改为「承载文字表面的镜头清单 + 目视兜底」。
+  详见 **references/verification.md「盲区矩阵」「判据静默失效」** 与 **references/incidents.md 2.30**。
+- **多人同框的复制类缺陷，通用约束挡不住，必须在 act 段写具体约束（红线）**：  `Layout`（禁拼版/禁拓扑）和 `Cast`（肯定式人数）都写全了，H3 仍会
   ① 三人以上同框 + 相同表情 + 大特写把脸填满 → **复制出第 N+1 个人**；
   ② 画面里有白围裙 / 红围巾 / 绿格子衬衫这类高辨识度单品 → **边缘多出一个「无头围裙躯干」**。
   处置三条同时上：拆站位（左/中/右分开站，中间留空）+ 景别收紧（别用 close-up 怼脸）

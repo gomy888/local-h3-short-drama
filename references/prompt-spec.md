@@ -421,6 +421,91 @@ H3 会给画面里的道具**自造界面与伪文字**：
 **告警必须裁图放大目视定性** —— 真缺陷（E03-06 的手机数字）和误报长得很像。
 详见 **references/incidents.md 2.25**。
 
+## 承载文字的表面：书本 / 书脊 / 封面 / 公告栏（"no writing" 对它无效）
+
+**实测结论：上面第 2、3 条写法对「书」无效（3/3 失败）。**
+
+| 镜 | 提示词写了 | 模型渲出来 |
+|---|---|---|
+| E04-01 | `every book spine on the shelf is blank with no writing on it` | 书架满屏成排伪中文 `科秋学肝`/`数圆数`/`数中中数片`/`学利数数日` |
+| E04-02 | `the exam drill book cover shows nothing but a plain surface with no writing, no characters and no numbers on it` | 书封大字 `教中L数学` + 一行小字 |
+| E04-03 | 同上 | 左侧书脊伪中文 |
+
+不是抄参考图（道具卡是纯红封面无字、场景卡的书架书脊也干净）→ **模型自造的先验**：
+中文场景 + 书 = 必有中文书名；书封朝镜头 = 必有封面标题。
+
+### 处置（按优先级）
+
+1. **让承载文字的表面不进画**（唯一可靠手段）：
+   - 书架 → 换成低柜/电视柜/空墙，或把镜头转到书架的反面；
+   - 书封 → `he holds the book closed with its plain red back cover facing the camera and the front cover turned away`；
+   - 公告栏 / 黑板 / 试卷 → 出画。
+
+   ```
+   there is no bookshelf, no shelf, no books standing on a shelf and no book cover
+   facing the camera anywhere in this frame
+   ```
+
+2. **后期定点抹除**（局部成排时可行）：
+   `_work/erase-region.py <in.mp4> <out.mp4> <x> <y> <w> <h> [--radius 8]`
+   矩形 inpaint，保留音轨、H.264 输出（与 ComfyUI 直出片同编码，concat 才不会失败）。
+   **书脊区域在多数镜里是静止的**（E04-01 的 f0/f120/f239 三帧书脊完全对齐）→ 固定矩形即可。
+   矩形要压在**单个书脊**上，别跨到相邻书脊；inpaint 只救「局部、成排」，满屏大字会糊成一团。
+
+3. "no writing" 句子**照写**，但只当加分项，不能当保证。
+
+### 验收
+
+现有两档文字检测对这一类**结构性漏检**（黄字灰度 <245 过不了亮度闸；竖排字 h>62 / w<45
+过不了形状闸）→ ep04 曾整集验收「全部通过」而画面满屏伪中文。
+**凡是书架 / 书封 / 黑板 / 公告栏 / 试卷 / 包装 / 标签入画的镜，必须逐镜目视复核。**
+详见 **references/incidents.md 2.29 / 2.30** 与 **references/verification.md「盲区矩阵」**。
+
+## 无台词镜的主体朝向：让嘴型不可读，而不是让模型闭嘴
+
+H3 的 Ref2VA 在**看得见的人脸**上总会生成说话类口型，负面约束压不住。
+E02-07 v7→v9 连上三套配方（定格雕像 + 个体级颌锁+唇封 + 整句时间域闭口 + 「没人说话」
++ 35mm 深焦 + 镜头锁死 + 无第二人）全部失败，v9 的脸部放大带 60 格里约 40 格仍在张嘴。
+
+### 写法
+
+① **背影**（脸彻底不入画）：
+
+```
+seen entirely from behind, the back of his head and the back of his shoulders
+and the back of his green checked shirt facing the camera,
+his face turned completely away from the camera and never visible at any moment of this shot
+```
+
+② **远景**（脸小到不可读）：
+
+```
+Wide shot from the back of the empty classroom, 24mm lens, deep focus,
+the man standing small and alone far away in the corner by the tall windows
+```
+
+③ **换主体**：手部特写 / 道具特写，主体不含脸。
+
+④ 画面里若有**别人**（E02-04 周围一圈家长），把旁听者也写成沉默不笑：
+
+```
+the parents around him have turned to look at him and keep silent,
+their faces calm and unsmiling, every one of them with their own lips pressed together
+```
+
+⑤ 有动作的镜要写成「**动作之后定格**」，否则模型会把动作当成「在说话」：
+
+```
+and once he is on his feet he stops moving completely
+and holds this bent posture frozen like a statue for the whole shot, not shifting at all
+```
+
+### 验收
+
+脸可读的镜**必须**用脸部放大带判嘴型（整帧带缩到 0.16 判不了）；
+脸不可读的镜用整帧带确认「画面里确实没有可读的脸」。
+详见 **references/incidents.md 2.28**。
+
 ## 多人同框：通用约束不够，必须在 act 段写具体约束
 
 `Layout`（禁拼版 + 禁拓扑）与 `Cast`（肯定式人数）是**通用约束**，能挡住大部分复制，
