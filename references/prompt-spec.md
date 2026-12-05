@@ -166,6 +166,54 @@ the schoolboy with the red scarf on the right ...
 
 连续镜可以省略重复身份（`the same man crouches down ...`），但**多角色同框镜必须点名**。
 
+## 参考绑定顺序：refs 顺序必须等于动作段的叙述顺序
+
+H3 的多张角色参考是**按位置**绑定的 —— `<Picture N>` 绑到动作段里**第 N 个被描述的人**。
+参考绑定行不带人名（`<Picture 1> is the character reference; this person's face … follow <Picture 1>`），
+模型只能按出现顺序配对。
+
+**顺序错位 ⇒ 两个人被配成同一个身份 ⇒ 画面里出现两个一模一样的人。**
+
+《我们家超吵》E04-09：`refs = [李芸, 王一鸣]`（Picture 1 = 妈妈），动作段却先写男孩
+`…the 10-year-old Chinese schoolboy … and the 39-year-old Chinese woman…`
+→ 连渲两版都渲出两个一模一样的蓝白校服男孩，妈妈根本没出现。
+同集同场景的 E04-05（`refs = [王大力, 李芸]`，动作段先写爸爸，顺序一致）→ 两个完全正确的人。
+
+> **否定式唯一性约束对这种缺陷无效**：`there is no second boy, no second woman, no duplicated face`
+> 约束的是「不要多一个人」，而模型是「把两个人配成了同一个身份」——
+> 画面上人数没错，只是两人长得一样。加约束句没用，只能从绑定顺序上修。
+
+### 怎么改
+
+**首选：改 `refs` 顺序**，让参考顺序 = 动作段叙述顺序。
+改动面最小（只动 `refs` 一项，`act` / `cam` / `focus` / `eye` / 台词都不动）：
+
+```js
+// 动作段先写男孩、妈妈在后 → 参考顺序也按这个来
+refs: [B, M, LIV, CASH]        // Picture 1 = 男孩，Picture 2 = 妈妈
+```
+
+**次选：把动作段重排**成按 `Cast` 顺序介绍人物（某人那段描述整体挪到前面）。
+代价大（动 act 全文），只在动作段顺序已经写死不能动时才用。
+
+**顺带把两人的姿态拉开**（同姿态是最常见的塌缩放大器）：
+
+- 别写 `both of them looking down at the banknotes`（完全相同的动作）；
+  改成 `the boy leans forward on his toes to look at … while the woman stands upright with her arms folded and looks down at …`。
+- 写出**身高差**：`the boy is much shorter than the woman so that the top of his head reaches only to her waist`。
+- `Focus` 锁道具不锁人脸（`locked on the money on the coffee table`）。
+
+### 渲前机械判据
+
+```
+node scripts/prescan-bind-order.mjs <shots.json>     # --selftest 自检
+```
+
+`Cast` 行由 builder 按 **refs 顺序**生成，所以 `Cast` 顺序 == 参考顺序；
+脚本再比一次「Cast 里每个人在动作段里第一次出现的先后」（用角色词 mother/woman、father/man、
+schoolboy/boy、grandmother… 锚定），两者不一致就报 `[B]`，并给出可直接用的改法。
+`[B2]` 表示 Cast 里有人在动作段里找不到对应称呼（绑定悬空，属中危）。
+
 ## 多人同框：通用约束不够，必须在 act 段写具体约束
 
 `Layout`（禁拼版 + 禁拓扑）与 `Cast`（肯定式人数）是**通用约束**，能挡住大部分复制，

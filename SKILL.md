@@ -248,6 +248,21 @@ in a guilty, hushed tone, at a slow, careful pace whispers: <d>[Chinese] 减肥�
   判据：`scripts/nodlg-voice-scan.mjs <shots.json>`（扫描无台词镜的 `Ambience` 与动作段里的人声/张嘴线索；
   `--selftest` 内置 10 条已知坏样例 + 5 条好样例；机器声与风的拟声不算人声，不误报）。
   详见 **references/prompt-spec.md「无台词镜」** 与 **references/incidents.md 2.16**。
+- **★★ 多角色同框时，refs 顺序必须等于动作段的叙述顺序（红线）**：H3 的多张角色参考是
+  **按位置**绑定的 —— `<Picture N>` 绑到动作段里**第 N 个被描述的人**。参考绑定行不带人名
+  （`<Picture 1> is the character reference; this person's face … follow <Picture 1>`），
+  模型只能按出现顺序配对。顺序一旦错位，**两个人会被配成同一个身份** → 画面里两个一模一样的人。
+  实测：ep04 **E04-09** `refs=[李芸,王一鸣]` 而动作段先写男孩 → **连渲两版都渲出两个一模一样的
+  蓝白校服男孩**（妈妈没出现）；同集同场景的对照组 **E04-05** `refs=[王大力,李芸]`、动作段先写爸爸
+  （顺序一致）→ 渲出两个完全正确的人 → 与镜头/道具/景别/唯一性约束**全都无关**。
+  历史同类：ep01 **E01-07**（refs 男孩→奶奶→妈妈，动作段 奶奶→妈妈→男孩）→ 李芸被复制。
+  处置：**改 `refs` 顺序**去对齐动作段叙述顺序（改动面最小，台词零改动），
+  或反过来把动作段重排成按 `Cast` 顺序介绍人物；并把两人姿态拉开、写出身高差。
+  **否定式唯一性约束（`no second boy` / `no duplicated face`）对这种缺陷无效** ——
+  它约束的是「不要多一个人」，而模型是「把两个人配成了同一个身份」。
+  渲前机械扫描：`scripts/prescan-bind-order.mjs <shots.json>`（Cast 顺序 vs 动作段角色词首次出现顺序；
+  `--selftest` 内置 6 条样例）。`Cast` 行由 builder 按 refs 顺序生成，所以 Cast 顺序 == 参考顺序。
+  详见 **references/prompt-spec.md「参考绑定顺序」** 与 **references/incidents.md 2.21**。
 - **多人同框的复制类缺陷，通用约束挡不住，必须在 act 段写具体约束（红线）**：
   `Layout`（禁拼版/禁拓扑）和 `Cast`（肯定式人数）都写全了，H3 仍会
   ① 三人以上同框 + 相同表情 + 大特写把脸填满 → **复制出第 N+1 个人**；
