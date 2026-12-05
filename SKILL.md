@@ -257,6 +257,21 @@ in a guilty, hushed tone, at a slow, careful pace whispers: <d>[Chinese] 减肥�
   渲前机械扫描：`scripts/prescan-duplicate.mjs <shots.json>`（多人同框镜里没钉唯一性 / Focus 锁人脸 /
   高辨识度单品没钉「只有一件」/ 三人相同表情，逐条给出可直接粘进 act 段的加固句；`--selftest` 自检）。
   详见 **references/prompt-spec.md「多人同框」** 与 **references/incidents.md 2.17 / 2.18**。
+- **★★ 渲前参考图必须用单视图，不能用多视图角色卡（红线）**：角色卡是「正面 + 侧面 + 三张表情」
+  的多视图设定表，同一个角色在参考图里出现 4—5 次 → **H3 照着参考图的数量把人放进画面**
+  （E04-09 渲出两个一模一样的男孩、E01-07 李芸被复制、E01-05 漂浮头部、E03-07 渲出第四个人）。
+  `Layout:` 行的 `no duplicated face` **挡不住**（那是否定式约束）。
+  处置：从同一张卡里裁出**中间那个正面全身**视图当参考图（同一套美术，不是重新生成 → 身份不会漂）；
+  提交脚本优先用单视图目录，并替换 ComfyUI `input\` 里已暂存的文件
+  （`LoadImage` 在**执行时**读文件，所以已排队的任务会自动用上新图，不用重排队列）。
+  详见 **references/assets.md「多视图角色卡还会导致人物被复制」** 与 **references/incidents.md 2.19**。
+- **★★ 无台词镜不写情绪词（红线）**：`a proud beam on his face` / `a wide grin` /
+  `with wide eyes … in shock` 这类**情绪词会带出「大张嘴」脸型**——比 `mouth open` 更隐蔽，
+  只扫「张嘴动作」会全漏。实测 E02-04 的 `proud beam` → 爸爸起立后连续 6.4 秒嘴大张。
+  `Focus:` 与 `Eyeline:` 行同样会带出笑脸（`the boy grins back`、`locked on the proud standing man`）。
+  改法：**删掉情绪词，只留静态闭嘴状态**（`his jaw closed and his lips pressed together`）。
+  判据已并入 `scripts/nodlg-voice-scan.mjs`（情绪词表 + 否定式说法不误报）。
+  详见 **references/prompt-spec.md「无台词镜」** 与 **references/incidents.md 2.20**。
 - **字幕锚点不能取「VAD 的第一个突发」**：VAD 只看能量/谐波，撞击、关门、道具落地
   同样有谐波结构，会被判成「有人声」。锚到音效上 → 字幕早出现好几秒，
   等台词真念出来时屏幕上已经没有字（实测 ep03 E03-04 早 4 秒）。

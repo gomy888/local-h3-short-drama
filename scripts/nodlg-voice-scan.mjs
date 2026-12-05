@@ -92,9 +92,40 @@ const ACT_CUES = [
   [/\bsinging\b/i, '说话动作 → 改成 wordless / silently'],
 ];
 
+// ---- 情绪词 → 张嘴脸型（2026-12-05 新增，4.47）----
+// H3 看到 beam / grin / laugh / wide-eyed / shock 这类词，会直接给角色渲染一张**大张的嘴**
+// （经典「震惊脸」「大笑脸」）。在无台词镜上，呓语被后期压掉后画面只剩嘴在动 → 「嘴动没声音」。
+// 实测：E02-04 的 "a proud beam on his face" → 爸爸起立后连续 6 秒嘴大张；
+//      E03-07 的 "with wide eyes and their mouths pressed shut in shock" → 男孩直接渲染成张口「哇」脸。
+// 否定式说法（nobody is laughing）要先挖空，否则误报。
+const NEGATED_EMOTION = [
+  /\bnobody\s+is\s+(?:laughing|shouting|smiling|grinning|speaking|talking|cheering)\b/gi,
+  /\bno\s+(?:one\s+)?(?:laughing|shouting|smiling|grinning|speaking|talking|cheering)\b/gi,
+  /\bnot\s+(?:laughing|shouting|smiling|grinning|speaking|talking|cheering)\b/gi,
+  /\bwithout\s+(?:laughing|shouting|smiling|grinning|speaking|talking|cheering)\b/gi,
+  /\bevery\s+mouth\s+in\s+this\s+frame\s+is\s+closed\b/gi,
+];
+
+const EMOTION_CUES = [
+  [/\bbeam(?:s|ing|ed)?\b/i, '情绪词 beam → H3 渲成大张嘴 → 改成「嘴唇抿成一条线」的静态状态'],
+  [/\bgrin(?:s|ning|ned)?\b/i, '情绪词 grin → H3 渲成大张嘴 → 改成 lips pressed together'],
+  [/\blaugh(?:s|ing|ed|ter)?\b/i, '情绪词 laugh → H3 渲成大张嘴 → 改成「只是嘴角微微上扬、嘴唇闭着」'],
+  [/\b(?:big|broad|huge|wide|proud|excited|radiant|genuine|happy|knowing|expectant|delighted|beaming|sheepish|smug|sly|mischievous|triumphant|cheerful|joyful|proudly)\s+\w*\s*smile\b/i, '情绪词 smile → H3 可能渲成大张嘴 → 改成「嘴角微微上扬、嘴唇闭着」'],
+  [/\bwider\s+smile\b/i, '情绪词 smile → H3 可能渲成大张嘴 → 改成「嘴角微微上扬、嘴唇闭着」'],
+  [/\bwide[-\s]eyed\b/i, '情绪词 wide-eyed → 经典「震惊脸」→ 改成 raised eyebrows / eyes wide but lips pressed shut'],
+  [/\b(?:shock(?:ed)?|astonish(?:ed)?|amaz(?:ed|ement)|stunned|stupefied|horrified)\b/i, '情绪词 shock/astonished → 经典「震惊张大口」→ 改成只写眉眼与闭嘴唇'],
+  [/\b(?:gasp(?:s|ed|ing)?|wail(?:s|ing|ed)?|scream(?:s|ing|ed)?|shout(?:s|ing|ed)?|yell(?:s|ing|ed)?|cheer(?:s|ing|ed)?|chuckl(?:e|es|ing)|giggl(?:e|es|ing)|delight(?:ed)?|thrill(?:ed)?)\b/i, '情绪词 → H3 渲成大张嘴 → 改成 lips pressed shut 的静态状态'],
+];
+
 function blankNonVocal(text) {
   let t = text;
   for (const re of NON_VOCAL_PHRASES) t = t.replace(re, (m) => ' '.repeat(m.length));
+  return t;
+}
+
+function blankNegatedEmotion(text) {
+  let t = text;
+  for (const re of NEGATED_EMOTION) t = t.replace(re, (m) => ' '.repeat(m.length));
   return t;
 }
 
@@ -107,17 +138,19 @@ function parseShot(shot) {
   const actLine = ambIdx >= 0 ? (lines[ambIdx + 1] ?? '') : '';
   const hasDialogue = /<d>[\s\S]*?<\/d>/.test(actLine);
   const act = actLine.replace(/<d>[\s\S]*?<\/d>/g, '').replace(/,\s*\(S\d\)[^;]*$/, '');
-  return { ambience, act, hasDialogue, actLine };
+  const focus = (lines.find(l => l.startsWith('Focus:')) ?? '').replace(/^Focus:\s*/, '');
+  const eyeline = (lines.find(l => l.startsWith('Eyeline:')) ?? '').replace(/^Eyeline:\s*/, '');
+  return { ambience, act, hasDialogue, actLine, focus, eyeline };
 }
 
 export function scanShots(shots) {
   const findings = [];
   for (const s of shots) {
-    const { ambience, act, hasDialogue } = parseShot(s);
+    const { ambience, act, hasDialogue, focus, eyeline } = parseShot(s);
     if (hasDialogue) continue; // 有台词的镜不在本判据范围
     const seg = s.segment ?? s.id ?? '(未知)';
     const a = blankNonVocal(ambience);
-    const b = blankNonVocal(act);
+    const b = blankNonVocal(blankNegatedEmotion(act));
     for (const [re, fix] of AMBIENCE_CUES) {
       const m = re.exec(a);
       if (m) findings.push({ shot: seg, where: 'Ambience', cue: m[0].trim(), fix });
@@ -125,6 +158,14 @@ export function scanShots(shots) {
     for (const [re, fix] of ACT_CUES) {
       const m = re.exec(b);
       if (m) findings.push({ shot: seg, where: 'act', cue: m[0].trim(), fix });
+    }
+    // 情绪词：act / Focus / Eyeline 三处都要查（Focus 里写 "the proud standing man" 同样会带出笑脸）
+    for (const [label, text] of [['act', b], ['Focus', focus], ['Eyeline', eyeline]]) {
+      const t = blankNegatedEmotion(text);
+      for (const [re, fix] of EMOTION_CUES) {
+        const m = re.exec(t);
+        if (m) findings.push({ shot: seg, where: label, cue: m[0].trim(), fix });
+      }
     }
   }
   return { findings, shots: shots.length };
@@ -156,6 +197,9 @@ function selftest() {
     ['E08-05 旧版', mk('E08-05', 'a metal squeak, a hammer tap, muttered swearing, a screw pinging away', 'the man is soaked in sweat, his face red with strain')],
     ['E02-07 旧版', mk('E02-07', 'a wave of suppressed laughter, someone coughing', 'a row of seated parents press their lips together and shake')],
     ['E04-06 旧版', mk('E04-06', 'a slow disbelief hum, a quiet living room', 'she lifts one eyebrow, her expression flat and unimpressed')],
+    ['E02-04 情绪词', mk('E02-04', 'a chair scraping back, a ripple of turning heads', 'he springs to his feet with a proud beam on his face, one hand raised')],
+    ['E03-07 情绪词', mk('E03-07', 'a cascade of notification chimes', 'the three of them look at the phone with wide eyes and their mouths pressed shut in shock')],
+    ['E05-03 情绪词', mk('E05-03', 'a pillow thump', 'the boy grins back at his father')],
   ];
   const GOOD = [
     ['E01-08 新版', mk('E01-08', 'birdsong, morning air, four pairs of feet on a rubber track', 'a man runs on the track with his arms flailing and his jaw clenched shut in a stubborn grimace')],
@@ -163,6 +207,8 @@ function selftest() {
     ['冰箱压缩机（非人声）', mk('E09-01', 'a fridge door creaking open, a fridge compressor humming', 'the kitchen is empty and still')],
     ['风的拟声（非人声）', mk('E09-02', 'a whisper of wind, leaves rustling', 'a curtain billows inward')],
     ['有台词的镜（不查）', mk('E01-01', 'the hush of a sleeping flat, a wall clock ticking', 'a man creeps along the kitchen wall, glancing over his shoulder', true)],
+    ['否定式说法（不误报）', mk('E02-07', 'the scrape of chairs, a rustle of coats', 'every mouth in this frame is closed, nobody is laughing and nobody is shouting')],
+    ['闭嘴状态描述（不误报）', mk('E04-09', 'a slow ticking silence', 'his jaw clamped shut and his lips pressed into a tight line, looking straight ahead')],
   ];
 
   let ok = true;

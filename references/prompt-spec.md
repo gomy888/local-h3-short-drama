@@ -305,6 +305,18 @@ non_diegetic_music: Sparse piano notes at a slow tempo, joined by sustained low 
 | `the television muttering` / `the television murmuring on` | 电视里的人声 → 呓语 | `a television glowing silently in the corner` |
 | `keeps talking into the phone` / `talks with his hands flying` | 直接给「他在说话」的动作指令 | `begs wordlessly with his hands flying` |
 | `his mouth open` / `mouth half open` / `open-mouthed expressions` | 画面嘴张开 + 音频被压 → **观众看到嘴动却没声音** | `his jaw clenched shut` / `his lips pressed shut` / `her lips pressed tight with strain` |
+| `a proud beam on his face` / `a wide grin` / `with wide eyes … in shock` | **情绪词会带出「大张嘴」脸型**（比 `mouth open` 更隐蔽）：H3 看到 beam / grin / laugh / wide-eyed / shock / astonished / amazed / delighted / proud smile，就直接给一张张着嘴的笑脸或震惊脸，后半句「嘴闭上」压不住 | 删掉情绪词，只留静态闭嘴状态：`his jaw closed and his lips pressed together in a firm straight line`；要笑就写 `the corners of his mouth lifted a little, his lips closed` |
+| `he grins back` / `locked on the proud standing man` | 情绪词不只在动作段 —— **`Focus:` 与 `Eyeline:` 行同样会带出笑脸** | 同样改成只写眉眼与闭嘴唇 |
+
+**★ 第三条硬规则：无台词镜不写情绪词。**
+无台词镜的三条硬规则 = ① 不给发声线索（Ambience）② 不写张嘴动作（动作段）
+③ **不写情绪词**（动作段 / Focus / Eyeline）。
+第 ③ 条最隐蔽：**只扫 `mouth open` 会全漏** —— 情绪词绕过了「张嘴动作」这条规则，
+直接让模型给一张大张着嘴的脸（我们家超吵 E02-04 的 `a proud beam on his face`
+→ 爸爸起立后连续 6.4 秒嘴大张，见 incidents 2.20）。
+
+**判据**：`scripts/nodlg-voice-scan.mjs <shots.json>` 已经把情绪词表并入
+（否定式说法如 `nobody is laughing` 不误报；`--selftest` 全绿）。
 
 **成因链（必须完整理解，否则还会再犯）**：
 
