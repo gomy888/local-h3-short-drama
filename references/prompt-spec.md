@@ -334,6 +334,56 @@ node scripts/prescan-dangling-ref.mjs --selftest
 **整帧带缩到 0.16 判不了嘴型** —— 必须用**脸部放大带**（每 4—8 帧一格、原分辨率）逐格看嘴。
 抽帧时间点选错会把「有缺陷」看成「没问题」。详见 **references/incidents.md 2.24**。
 
+## 镜头锁死：Camera 行必须显式写死，否则模型自己改构图
+
+`Camera:` 行只写景别 / 机位 / 焦段 / 景深 **不够**。
+H3 会自发**推近、变焦、改亮度**；构图一变，人物的表演就跟着变
+（嘴张开、头抬起、表情夸张、卡通符号）。
+
+### 症状：漂移时段每次都不同
+
+《我们家超吵》E02-07 同一条 act（35mm 深焦 + 静态雕像 + 个体级时间域唇线）：
+
+| 版本 | 张嘴时段 | 伴随现象 |
+|---|---|---|
+| v7 | f112—f148（中段，露齿） | 推近中脸变大，口型更显眼 |
+| v8 | f205—f239（末尾） | f200 后画面明显变亮 |
+
+两次**漂移时段不同** → 不是「推近」这一个原因，而是**镜头没钉死**这一类原因。
+
+### 写法
+
+```
+Camera: Medium wide shot, eye level, 35mm lens, deep focus, <主体描述>;
+the camera is completely locked off and never moves or zooms at any time,
+the framing and the lighting stay identical in every single frame
+```
+
+- `Framing:` 行只是粗分类，**约束不了运动**；必须写在 `Camera:` 行里。
+- 镜头上写死之后，才谈得上「静态锚点 + 个体级时间域闭口」这三管齐下。
+
+### 同源：禁卡通符号
+
+角色做出戏剧性动作时，H3 会给他加**卡通化特效符号**（E02-04 v3：站起来的爸爸头顶一圈
+**黄色「震惊」放射线**）。这类符号在写实场景里非常刺眼，且与「不写情绪词」的红线同源：
+
+```
+there is no cartoon effect, no ray of light, no emphasis mark,
+no stress line and no graphic symbol anywhere around him
+```
+
+### 同源：姿态写具体才被执行
+
+E02-04 v3 的 `his head bowed as he looks down at his own hands` **没被执行**（渲成仰头瞪眼）。
+改成更具体、身体部位明确的写法：
+
+```
+his shoulders drawn in and his chin tucked down toward his chest,
+his eyes staying on his own hands on the chair back
+```
+
+详见 **references/incidents.md 2.26**。
+
 ## 画面内文字：道具会自造 UI 与伪文字
 
 H3 会给画面里的道具**自造界面与伪文字**：

@@ -296,9 +296,21 @@ in a guilty, hushed tone, at a slow, careful pace whispers: <d>[Chinese] 减肥�
   ② 加**静态锚点** `holding a completely still frozen pose like a statue for the whole shot`
   ③ 嘴部改成**个体级 + 明确时间域**：`his lips sealed together in a tight line that does not move at all
   from the first frame to the last frame` + `his lips never part`。
+  ④ **★ 镜头必须钉死**（见下一条红线）—— 镜头的自发变化才是漂移的真正推手。
   **验收必须用脸部放大带**：整帧带缩到 0.16 判不了嘴型（`scripts/` 外置 `face-strip.py`，
   每 4—8 帧一格原分辨率）。详见 **references/prompt-spec.md「无台词镜的闭口约束」** 与
   **references/incidents.md 2.24**。
+- **★★★ 镜头必须钉死，否则模型会自己改构图并把人演坏（红线）**：
+  `Camera:` 行只写景别/焦段/景深**不够** —— H3 会自发**推近、变焦、改亮度**，
+  构图一变，人物的表演就跟着变（嘴张开、头抬起、表情夸张）。
+  实测（E02-07 v7→v8）：同样是「35mm + 静态雕像 + 个体级时间域唇线」，
+  v7 张嘴在**中段** f112—f148、v8 张嘴挪到**末尾** f205—f239，且 f200 后画面明显变亮 ——
+  两次漂移时段不同，共同点是**镜头没钉死**。
+  处置：cam 行必须显式写死
+  `the camera is completely locked off and never moves or zooms at any time, the framing stays identical in every single frame`。
+  另一条同源红线：**禁卡通符号**（`no cartoon effect, no ray of light, no emphasis mark,
+  no stress line and no graphic symbol`）—— 站起来的角色被渲染成「头顶黄色震惊放射线」
+  （E02-04 v3 实测）。详见 **references/prompt-spec.md「镜头锁死」** 与 **references/incidents.md 2.26**。
 - **★★ H3 会给画面里的道具自造 UI / 伪文字（红线）**：手机直播屏上自造大数字 + 彩色圆按钮
   （E03-06：手机**不在 refs 里** → 模型凭空造了一台机，自带直播 UI）、
   教室墙上的公告栏写成不可读的乱码笔画（E02-07 v7）、教辅书封面乱码（E04-03）。
