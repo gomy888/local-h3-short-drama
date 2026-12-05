@@ -219,6 +219,9 @@ there is exactly one red scarf in this frame and it is worn by the schoolboy him
 3. **Focus 不要锁在「人脸 / 几个人」上**，锁在道具或物体上。
 4. **写服装单品唯一性**；**写画面边缘是空的**。
 5. 复制类缺陷**只能目视复核**，数值判据抓不到（见 references/verification.md）。
+6. **提交前先静态扫一遍**：`node scripts/prescan-duplicate.mjs <shots.json>`
+   （多人同框镜里「没钉唯一性 / Focus 锁人脸 / 高辨识度单品没钉只有一件 / 三人相同表情」逐条报出并给加固句；
+   `--selftest` 自检）。这些缺陷渲染后只能靠目视发现，渲完才发现就是白烧一轮 GPU。
 
 ## 台词容量
 

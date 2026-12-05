@@ -254,6 +254,8 @@ in a guilty, hushed tone, at a slow, careful pace whispers: <d>[Chinese] 减肥�
   ② 画面里有白围裙 / 红围巾 / 绿格子衬衫这类高辨识度单品 → **边缘多出一个「无头围裙躯干」**。
   处置三条同时上：拆站位（左/中/右分开站，中间留空）+ 景别收紧（别用 close-up 怼脸）
   + `Focus` 锁道具不锁人脸 + act 内写「这件服装只有一件、穿在谁身上」和「画面两侧边缘是空墙」。
+  渲前机械扫描：`scripts/prescan-duplicate.mjs <shots.json>`（多人同框镜里没钉唯一性 / Focus 锁人脸 /
+  高辨识度单品没钉「只有一件」/ 三人相同表情，逐条给出可直接粘进 act 段的加固句；`--selftest` 自检）。
   详见 **references/prompt-spec.md「多人同框」** 与 **references/incidents.md 2.17 / 2.18**。
 - **字幕锚点不能取「VAD 的第一个突发」**：VAD 只看能量/谐波，撞击、关门、道具落地
   同样有谐波结构，会被判成「有人声」。锚到音效上 → 字幕早出现好几秒，
