@@ -234,6 +234,38 @@ function splitLong(text, maxChars = 15) {
   return out;
 }
 
+// 一句话可能被拆成**几段突发**（中间有停顿），只认「覆盖了整句」的那一段会把
+// 落点起点判到句子中段去（实测 E04-05「那是……给你买礼物的基金！」：
+// 前半段「那是」只有 2 个音节，覆盖率 0.15 达不到阈值 → 落点只落在后半段 7.27—9.67，
+// 正确的字幕 3.59—9.79 反而被判「起点偏 -3.65 秒」）。
+// 所以还要认一种突发：**它读的是这句话的开头**（音节级最长公共前缀）。
+function pfxPy(line, asr) {
+  const a = syllables(line).filter((x) => CJK.test(x) || /[a-z0-9]/i.test(x));
+  const b = syllables(asr).filter((x) => CJK.test(x) || /[a-z0-9]/i.test(x));
+  let k = 0;
+  while (k < a.length && k < b.length && a[k] === b[k]) k++;
+  return { pfx: k, aLen: a.length, bLen: b.length };
+}
+
+// 从逐突发 ASR 里定位这句台词的真实落点（只认「整句命中」或「句子开头」的突发）
+function locateFromBursts(line, burstAsr) {
+  const hits = [];
+  for (const b of burstAsr) {
+    const v = simPy(line, b.asr);
+    const p = pfxPy(line, b.asr);
+    const startsLine = p.pfx >= 2 && p.pfx >= 0.5 * p.bLen;
+    if (v.cover >= SIM_ASSIGN || startsLine)
+      hits.push({ s: b.s, e: b.e, v: Math.max(v.cover, p.pfx / Math.max(1, p.aLen)), mode: 'burst' });
+  }
+  if (!hits.length) return null;
+  const win = [];
+  for (const h of hits.sort((a, b) => a.s - b.s)) {
+    if (win.length && h.s - win[win.length - 1][1] <= 0.6) win[win.length - 1][1] = Math.max(win[win.length - 1][1], h.e);
+    else win.push([h.s, h.e]);
+  }
+  return { win, mode: 'burst' };
+}
+
 // ================= 判定核心（纯函数，自检直接调它） =================
 // entry:  {start, end}  镜内局部时间
 // line:   台词
@@ -378,6 +410,19 @@ function runSelftest() {
     if (!ok) bad++;
     console.log(`  ${ok ? '✓' : '✗'} 相似度「${line}」↔「${asr}」= 覆盖${v.cover}/专一${v.prec}（期望 ≥${minCover}/≥${minPrec} 且非 NaN）`);
   }
+  // 定位函数自检：一句话被拆成两段突发（中间有停顿）时，落点必须包含开头那一段，
+  // 否则「正确的字幕」会被判成「起点偏了几秒」（实测 E04-05）。
+  {
+    const loc = locateFromBursts('那是……给你买礼物的基金！', [
+      { s: 0.02, e: 0.28, asr: '' },
+      { s: 3.64, e: 4.37, asr: '那是' },
+      { s: 7.27, e: 9.67, asr: '给你买礼物的基金' },
+    ]);
+    const ok = !!loc && loc.win.length === 2
+      && Math.abs(loc.win[0][0] - 3.64) < 0.01 && Math.abs(loc.win[1][0] - 7.27) < 0.01;
+    if (!ok) bad++;
+    console.log(`  ${ok ? '✓' : '✗'} 定位·一句话分两段突发时落点要含开头那段（期望 [[3.64,4.37],[7.27,9.67]]，实得 ${JSON.stringify(loc && loc.win)}）`);
+  }
   for (const c of SELFTEST_CASES) {
     let r;
     try { r = c.run(); } catch (e) { r = { verdict: 'ERROR', reason: e.message }; }
@@ -448,12 +493,8 @@ function run() {
           const line = entries[j];
           const fullSim = simPy(line, fullAsr);
           if (fullSim.cover < SIM_LOCATE) { located[j] = { ok: false, win: [], mode: 'burst', reason: `整镜 ASR 未命中本句（cover=${fullSim.cover}）` }; continue; }
-          const hits = [];
-          for (let k = gi; k < burstAsr.length; k++) {
-            const b = burstAsr[k];
-            const v = simPy(line, b.asr);
-            if (v.cover >= SIM_ASSIGN) hits.push({ s: b.s, e: b.e, v: v.cover, mode: 'burst' });
-          }
+          const burstHit = locateFromBursts(line, burstAsr.slice(gi));
+          const hits = burstHit ? burstHit.win.map(([s, e]) => ({ s, e, v: 1, mode: 'burst' })) : [];
           if (!hits.length) {
             // 2s 滑窗兜底（粗定位）
             let best = null;
