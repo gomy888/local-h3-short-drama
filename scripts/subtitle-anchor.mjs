@@ -35,6 +35,16 @@
 //     · 人工锚点（method 含 manual）不覆盖，除非 --force；
 //     · 写盘前打印 diff。
 //
+// v2.1 加固（2026-12-06，ep02 E02-09 实测踩出来的两个真缺陷）：
+//   ④ 内容证据命中后**必须**再过定位：逐突发精确定位（mode=burst）存在时，
+//      字幕起点必须落在实测落点起点 ±START_TOL 内，否则判 FAIL。
+//      （旧版内容证据直接短路定位证据 → 「字幕早于真实开口 1.17s」漏网。）
+//   ⑥ 拿「逐突发落点」当这句的开头之前先验可信度：落点起点必须 ≤ 内容切片首个稳定突发 +0.45s，
+//      否则判定落点漏了句首（第一段常单独成突发，音节太少匹配不上）→ 不拿它当开口，避免误杀。
+//   ⑤ 锚点条目记下被测量的成片文件名；镜重渲后文件名变了 → 锚点过期 → 按本版实测刷新。
+//      人工锚点只保护「它被测量的那一版」；写锚点不再要求「本镜没有 FAIL」
+//      （旧规则让重渲后的旧锚点永远修不了 → 字幕永远错位的死循环）。
+//
 // 用法：
 //   node subtitle-anchor.mjs --shots <shots.json> --shots-dir <成片根目录> \
 //        --subtitles <字幕根目录> --ep 1 2 3 [--asr-cmd "<模板>"] [--asr-cache <文件>] \
@@ -274,8 +284,36 @@ function locateFromBursts(line, burstAsr) {
 // onset:  起点 ±ONSET_TOL 内最近的稳定语音突发（没有则 null）
 function decideEntry(entry, line, content, located, onset) {
   // ① 内容证据：窗口里既要把这句话说出来（cover），又要说的就是这句话（prec）
-  if (content && content.cover >= SIM_CONTENT && content.prec >= SIM_PREC)
+  if (content && content.cover >= SIM_CONTENT && content.prec >= SIM_PREC) {
+    // ★ 内容命中 ≠ 位置对。实测 E02-09（2026-12-06）：
+    //   字幕 4.67—8.69，真实开口 5.84（硬VAD 5.856、嘴型 f140 起）→ 字幕早了 1.17s；
+    //   但窗口里含住大半句台词 → cover=0.625 / prec=1 → 内容证据命中 →
+    //   **定位证据被短路掉** → 缺陷漏网（是另一条判据 verify-subsync 抓到的）。
+    //   所以内容命中之后必须再过一遍定位：字幕起点要落在实测落点起点附近。
+    //   只有「逐突发精确定位」（mode=burst）才强制；
+    //   滑窗粗定位（slide）和定位不到（ok=false）时不强制，避免误杀。
+    //
+    // ★ v2.2：**不能无条件拿落点当这句的开头**。
+    //   逐突发 ASR 的落点会漏掉句首 —— 一句话的第一段常单独成一个突发
+    //   （「我……」「嗯」「妈！」），音节太少匹配不上阈值 → 落点跳到后面那段，
+    //   于是「字幕起点 vs 落点起点」看起来偏早好几秒，其实字幕起点是对的。
+    //   实测 7 例里 6 例是这种误杀（E01-05 / E01-07 / E02-02 / E03-02 / E04-02 / E04-08）。
+    //   可信度判据：落点起点 ≤「内容切片首个稳定突发」+ START_TOL。
+    //   内容切片是按字幕窗口切出来的，它里的突发就是这句被 ASR 听到的那几段；
+    //   若落点比它还晚 0.45s 以上，说明落点漏了句首 → 不可信 → 不拿它当开口，只留内容证据。
+    const L0 = (located && located.ok && located.mode === 'burst' && located.win.length)
+      ? located.win[0][0] : null;
+    const trust = L0 !== null && Number.isFinite(content.burstStart) && L0 <= content.burstStart + START_TOL;
+    if (trust && !(entry.start >= L0 - START_TOL && entry.start <= L0 + START_TOL)) {
+      const L1 = located.win[located.win.length - 1][1];
+      return {
+        verdict: 'FAIL',
+        reason: `内容命中但字幕起点偏 ${(entry.start - L0).toFixed(2)}s`
+          + `（字幕 ${entry.start.toFixed(2)}—${entry.end.toFixed(2)}，实测落点 ${L0.toFixed(2)}—${L1.toFixed(2)}）`,
+      };
+    }
     return { verdict: 'PASS', reason: `内容核验命中（覆盖 ${content.cover} / 专一度 ${content.prec}）` };
+  }
   // ② 定位证据
   if (located && located.ok && located.win.length) {
     const L0 = located.win[0][0];
@@ -388,6 +426,39 @@ const SELFTEST_CASES = [
       { ...simPy('泡面没白吃啊，这叫负重训练！', '泡面没白吃啊，这叫负重训练！'), asr: '泡面没白吃啊，这叫负重训练！' },
       { ok: true, win: [[5.62, 9.88]], mode: 'burst' },
       { s: 5.62, e: 9.88, stab: 0.8 },
+    ),
+  },
+  {
+    // ★ 这条就是 2026-12-06 ep02 真实踩出来的漏网（缺陷 1）
+    name: '已知缺陷·字幕整体早 1.17s 但内容证据命中（E02-09 实测：真句 5.84—9.66，字幕 4.67—8.69）',
+    expect: 'FAIL',
+    run: () => decideEntry(
+      { start: 4.67, end: 8.69 }, '妈妈说，真实，才值钱。',
+      { cover: 0.625, prec: 1, asr: '妈妈说真实才', burstStart: 5.84 },
+      { ok: true, win: [[5.84, 9.66]], mode: 'burst' },
+      { s: 5.84, e: 6.68, stab: 1.0 },
+    ),
+  },
+  {
+    name: '正常·内容命中且起点对齐实测落点（E02-09 校正后：字幕 5.79—9.78，真句 5.84—9.66）',
+    expect: 'PASS',
+    run: () => decideEntry(
+      { start: 5.79, end: 9.78 }, '妈妈说，真实，才值钱。',
+      { cover: 1, prec: 1, asr: '妈妈说真实才值钱', burstStart: 5.84 },
+      { ok: true, win: [[5.84, 9.66]], mode: 'burst' },
+      { s: 5.84, e: 6.68, stab: 1.0 },
+    ),
+  },
+  {
+    // ★ v2.2 阴性样本：逐突发落点漏了句首 → 不得误判为「起点偏早」
+    //   实测 E01-05：字幕 3.81 起是对的，真句 3.85 起；但逐突发 ASR 只匹配上 4.89 那一段
+    name: '正常·逐突发落点漏了句首（第一段单独成突发）→ 不得误杀（E01-05 实测）',
+    expect: 'PASS',
+    run: () => decideEntry(
+      { start: 3.81, end: 9.99 }, '我……我在帮泡面做质量检测！',
+      { cover: 1, prec: 1, asr: '我，我在帮泡面做质量检测！', burstStart: 3.85 },
+      { ok: true, win: [[4.89, 8.42]], mode: 'burst' },
+      { s: 3.85, e: 4.17, stab: 1.0 },
     ),
   },
 ];
@@ -544,7 +615,9 @@ function run() {
         const cutSt = inside.length ? Math.max(0, Math.min(...inside.map((b) => b.s)) - 0.15) : cs;
         const cutEn = inside.length ? Math.min(10, Math.max(...inside.map((b) => b.e)) + 0.15) : ce;
         const cAsr = asrOf(cut(file, cutSt, cutEn, T(`${s.segment}-e${j}.mp3`)), `${path.basename(file)}|e${j}-${cutSt.toFixed(2)}-${cutEn.toFixed(2)}`);
-        const content = { ...simPy(line, cAsr), asr: cAsr };
+        // burstStart = 内容切片里第一个稳定突发（= 这句被 ASR 听到的那几段里的最早一段）。
+        // 判定时用它验「逐突发落点是否可信」（落点比它晚太多 = 落点漏了句首）。
+        const content = { ...simPy(line, cAsr), asr: cAsr, burstStart: inside.length ? inside[0].s : cs };
         const onset = bursts.find((b) => Math.abs(b.s - cs) <= ONSET_TOL) || null;
         const r = decideEntry({ start: cs, end: ce }, line, content, located[j], onset);
         perSeg.push({ j, ...r, cs, ce, content, located: located[j] });
@@ -560,14 +633,26 @@ function run() {
       warnTotal += warn.length;
       failTotal += bad.length;
 
-      if (bad.length || warn.length) {
+      // 锚点过期检测：镜重渲后成片文件名变了 → 旧锚点量的是上一版的语音位置 → 必须刷新。
+      // 实测 E02-09：v4 重渲后语音整体后移 1.12s，旧锚 4.72—8.57 原封不动被沿用，
+      // 于是字幕早 1.17s 交付出去了。锚点条目现在记下它是量在哪个文件上的。
+      const curFile = path.basename(file);
+      const prevFile = table[s.segment]?.file;
+      const stale = !!(prevFile && prevFile !== curFile);
+      if (stale) console.log(`      ⓘ ${s.segment} 锚点已过期（${prevFile} → ${curFile}）→ 按本版实测刷新`);
+      if (bad.length || warn.length || stale) {
         const allLocated = perSeg.every((p) => p.located?.ok);
         // 单调性检查只在「每句都定位到了」时才有意义：
         // 有句子定位不到时它的 win 是空数组，取末元素会崩。
         const monotonic = allLocated && perSeg.every((p, i) =>
           i === 0 || p.located.win[0][0] >= perSeg[i - 1].located.win[perSeg[i - 1].located.win.length - 1][1] - 0.6);
-        const manual = String(table[s.segment]?.method || '').includes('manual');
-        if (allLocated && monotonic && !bad.length) {
+        // 人工锚点只保护「它被测量的那一版」：版本变了就不再保护，
+        // 否则人工修正过一次就再也刷不动了。
+        const manual = !stale && String(table[s.segment]?.method || '').includes('manual');
+        // ★ 写锚点不再要求「本镜没有 FAIL」：
+        //   旧规则让 FAIL 镜永远保留旧锚点 → 重渲后旧锚点失效 → 字幕永远错位（死循环）。
+        //   实测落点来自音频、与当前字幕无关 → 可以直接拿来修。
+        if (allLocated && monotonic) {
           const ws = [];
           for (const p of perSeg) for (const w of p.located.win) {
             if (ws.length && w[0] - ws[ws.length - 1][1] <= 0.6) ws[ws.length - 1][1] = Math.max(ws[ws.length - 1][1], w[1]);
@@ -581,13 +666,14 @@ function run() {
               start: ws[0][0],
               end: ws[ws.length - 1][1],
               method: 'asr-soft-vad',
+              file: curFile,
               note: 'ASR 验证过的真实语音窗口（逐句实测，拼音级相似度）',
             };
             fixes.push({ seg: s.segment, ws });
             console.log(`  ⇢ ${s.segment} 写入锚点 ${JSON.stringify(ws)}`);
           }
-        } else if (bad.length) {
-          console.log(`      ⓘ ${s.segment} 有 ${bad.length} 条 FAIL / ${warn.length} 条 WARN → 本镜不写锚点，维持原锚点（需人工复核）`);
+        } else if (bad.length || stale) {
+          console.log(`      ⓘ ${s.segment} 有 ${bad.length} 条 FAIL / ${warn.length} 条 WARN，且未能逐句定位（无法自动刷新锚点）→ 维持原锚点，需人工复核`);
         }
       }
     }
