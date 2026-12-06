@@ -130,6 +130,10 @@ refs 归一化顺序恒为 **角色 → 道具 → 场景**（场景恒在最后
 2. **重算缺镜**：`node missing-shots.mjs <起-止集>`。
 3. **队列恢复**：DEVICE_LOST/OOM 导致队列被清空时，`submit-video.mjs <起-止集> --only-file=missing-shots.txt --seed=<新种子>`；
    种子必须换新，否则可能反复出同一条坏片。
+   ★ 补交的**触发条件**是「队列被 DEVICE_LOST/OOM 清空（running=0 且 pending=0）但仍有缺镜」。
+   **队列非空时值守不会补交** → 主对话可以在队列非空期间自己补交而不撞号；
+   但主对话自己补交后**必须等这些任务落地再把定时任务放回去** ——
+   否则队列再次变空时值守会补交同一批 → 撞号 → 被 ComfyUI 静默删除。
 4. **逐集推进**：渲齐的集跑 `run-post.mjs <集号>` → 数值复核 → **目视复核（shot-grid）** → 异常镜 `--front` 重渲。
 5. **结束条件**：全部集交付且验收通过 → 输出交付清单 → 删除定时任务自身。
 
@@ -148,3 +152,23 @@ refs 归一化顺序恒为 **角色 → 道具 → 场景**（场景恒在最后
 - 值守任务的提示词里加一条并发保护：某集最新出片文件距今 <30 分钟，
   视为有人在处理，本轮跳过该集并汇报。
 - 提交重渲后把镜号记下来，重跑后期链前确认它已落地（出片目录出现该镜 mp4）。
+
+### 暂停 / 恢复一批渲染（用户中途叫停）
+
+**停机三步，顺序不能反**：
+
+1. **先关定时任务**（把 `enabled` 置 false）—— 否则它会在你撤队之后又补交一批。
+2. **先存队列快照再撤**：把 `/queue` 的 `queue_running` + `queue_pending` 全量落盘
+   （`number` / `prompt_id` / `filename_prefix`），恢复时照快照重提，避免撞号。
+3. **再按 `prompt_id` 撤**（`scripts/q-cancel.mjs`；传队列号会静默失效），
+   撤完必须回查 `/queue` 确认 pending / running 归零。
+
+**恢复三步**：
+
+1. **ComfyUI 是否活着**（关机过就幂等重启，见 references/windows-notes.md）。
+2. **重算缺镜 + 重提**：`node missing-shots.mjs <起-止集>` → 产出 `missing-shots.txt`
+   → `node submit-video.mjs <起-止集> --only-file=missing-shots.txt --seed=<新种子>`。
+   ★ 清单文件名是 **`missing-shots.txt`**（`missing-shots.mjs` 的实际产出），
+   不是 `missing-only.txt` —— 写错名字会读不到文件而**静默少交镜头**。
+3. **重收出片再跑后期链**：`collect-all.mjs` 按 mtime 取最新，回收目录里可能还留着上一版 ——
+   **不重收就跑 `run-post.mjs`，交付的是旧版本**（见 references/incidents.md 5.5）。

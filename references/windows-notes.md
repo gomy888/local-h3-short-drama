@@ -52,6 +52,17 @@ Node 24 的 `import()` 收 `D:/...` 绝对路径要转 `file://` URL，直接给
   → **running 的任务也能撤**（旧笔记「running 删不掉」已过时）。
 - 凡是「撤销/删除类」接口，**HTTP 200 一律不算成功**，必须回查状态。
   详见 **references/incidents.md 3.7**。
+- **ComfyUI 进程不在**（关机 / 休眠后）→ 8188 连不上，报 `ECONNREFUSED`。
+  幂等重启要走 **PowerShell 脚本**：`run_intel_gpu.bat` 里是 cmd 语法且末尾有 `pause`，不能直接跑；
+  环境变量（`OMNIXPU_ENABLE=1`、`OMNI_IMAGE_XPU_TARGET=bmg`、`OMNI_ATTN_BACKEND=cute`、
+  `OMNI_COMFYUI_RESERVE_VRAM_GB=4`）与 `PATH`（python_embeded + Scripts + Library\\bin + torch\\lib）要自己设，
+  再 `python.exe -s main.py --windows-standalone-build --enable-dynamic-vram --reserve-vram 4`；
+  **工作目录必须是 `ComfyUI\`**（`Set-Location` 写在脚本文件里可以，写在命令行里会被安全策略拦）。
+- **出片文件名计数器是「扫目录取 max+1」，不是持久化计数器**
+  （`folder_paths.py` 的 `get_save_image_path`：`counter = max(...) + 1`）。
+  → ComfyUI 重启后**不会归零**，新片接着旧编号往下排（`E04-03_00006_` → `E04-03_00007_`），
+  **不会覆盖旧版本文件**，也没有「计数器文件」需要备份；
+  但 `collect-all.mjs` 是**按 mtime 取最新**回收的，所以重渲后必须重跑回收，否则拿到的是上一版。
 
 ## 脚本自检
 
