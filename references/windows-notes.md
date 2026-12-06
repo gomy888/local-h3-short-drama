@@ -52,6 +52,14 @@ Node 24 的 `import()` 收 `D:/...` 绝对路径要转 `file://` URL，直接给
   → **running 的任务也能撤**（旧笔记「running 删不掉」已过时）。
 - 凡是「撤销/删除类」接口，**HTTP 200 一律不算成功**，必须回查状态。
   详见 **references/incidents.md 3.7**。
+- ★ **「running=0 且 pending>0」不是队列空闲，是 worker 已死的静默故障**：
+  XPU 设备丢失（`UR_RESULT_ERROR_DEVICE_LOST`）会让 ComfyUI 的 `prompt_worker` 线程
+  抛异常退出 —— **8188 端口仍然通、队列还在，但一个任务都不会再跑**。
+  判据：`running=0 && pending>0` 连续三次，或查 `/history` 最后一条的
+  `status.messages` 里出现 `UR_RESULT_ERROR_DEVICE_LOST`。
+  处置：**必须重启 ComfyUI 进程**（线程死了，进程内救不回来）→ **内存队列会全部丢失** → 重新提交所有任务。
+  ★ 健康检查不能只看「进程在不在、端口通不通」，要看 **running 是否在变**。
+  详见 **references/incidents.md 5.6**。
 - **ComfyUI 进程不在**（关机 / 休眠后）→ 8188 连不上，报 `ECONNREFUSED`。
   幂等重启要走 **PowerShell 脚本**：`run_intel_gpu.bat` 里是 cmd 语法且末尾有 `pause`，不能直接跑；
   环境变量（`OMNIXPU_ENABLE=1`、`OMNI_IMAGE_XPU_TARGET=bmg`、`OMNI_ATTN_BACKEND=cute`、

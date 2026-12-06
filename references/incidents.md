@@ -918,6 +918,25 @@
   漏掉它，后面所有验收判据量到的都是旧版本，而且**全部会通过** ——
   判据不会告诉你你验错了对象。
 
+### 5.6 XPU 设备丢失 → ComfyUI worker 线程死掉，队列静默停摆
+
+- **现象**：一镜重渲跑到 16 分 23 秒后报错；`/queue` 显示 **running=0 但 pending=18**，
+  8188 端口仍然通。看着像「队列空了」，其实**一个任务都不会再跑**。
+- **真因**：日志尾部 `Exception in thread Thread-1 (prompt_worker)` →
+  `comfy.model_management.soft_empty_cache()` → `torch.xpu.synchronize()` →
+  `RuntimeError: level_zero backend failed with error: 20 (UR_RESULT_ERROR_DEVICE_LOST)`。
+  崩在 `hostbuf_file_reader_read`（模型权重从 host buffer 搬到设备）这一步，
+  往上追是 `MiniMaxH3AudioConditioningT8` 节点的 `build_conditioning`。
+  **线程死了 → 没人再从 pending 里取任务 → 队列静默停摆。**
+- **判据**：`/history` 最后一条 `status.status_str == "error"`，
+  `exception_message` 含 `UR_RESULT_ERROR_DEVICE_LOST`；
+  或 `running=0 && pending>0` 连续三次（两次以上即可疑，三次可判）。
+- **处置**：**重启 ComfyUI 进程**（线程死掉没法在进程内救）→ **内存队列全丢** → 所有任务重新提交。
+  本次因此丢了 19 镜（3 返工 + 5 集 05/06 返工 + 11 缺镜），全部重提并换新种子。
+- **沉淀**：★ **「running=0 且 pending>0」和「running=0 且 pending=0」是两种完全不同的状态**，
+  前者是**故障**、后者是**空闲**。**端口通 ≠ 渲染活着** —— 健康检查必须看 running 是否在变。
+  触发场景：**硬关机 / 休眠之后冷启动的第一镜最容易踩**（本项目 11-22、11-24 有同型记录）。
+
 ## 六、不可动的红线
 
 - **台词零改动**：`<d>` 内是原文，中文只能出现在 `<d>` 内。全库 `<d>` 总数应保持不变
