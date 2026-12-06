@@ -429,9 +429,45 @@ def main():
                 bg = "[bd]"
             else:
                 bg = "[bgm]"
+        # ---- 混音 + 响度归一化（两趟：先量后压）----
+        # 2026-12-06 实测 ep05：单趟 loudnorm 输出 -19.89 LUFS（目标 -16±1）→ 判据④不过 →
+        # 交付件被退回「未配乐」版本，整集后期白跑一趟。
+        # 原因：单趟 loudnorm 只能走动态模式，增益随内容起伏，动态范围大的整集会被压低好几个 LU。
+        # 修法：先把混好的音轨渲成 wav，用 loudnorm 量出真实 I / TP，
+        #      再按**静态增益**归一化（增益 = 目标 − 实测），增益受真峰值上限约束，
+        #      末尾 alimiter 兜底削峰。静态增益比动态模式干净，也不会随人声起伏抽动。
         fc += (f"[voice]{bg}amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
-               f"afade=t=in:st=0:d=0.6,afade=t=out:st={fade_out_start:.3f}:d=1.2,"
-               f"loudnorm=I={lufs}:TP={tp}:LRA=11,"
+               f"afade=t=in:st=0:d=0.6,afade=t=out:st={fade_out_start:.3f}:d=1.2,")
+
+        # 第 1 趟：渲出未归一化的混音 wav，量真实响度与真峰值
+        raw_wav = os.path.join(tmp, "mix_raw.wav")
+        r = run(inputs + ["-filter_complex", fc.rstrip(",") + "[mixraw]",
+                 "-map", "[mixraw]", "-ac", "2", "-ar", "44100",
+                 "-c:a", "pcm_s16le", raw_wav])
+        if r.returncode != 0:
+            raise SystemExit("✗ 混音（未归一化）失败："
+                             + (r.stderr or b"").decode("utf-8", "ignore")[-600:])
+        pre = loudness(ff, raw_wav) or {}
+        try:
+            pre_i = float(pre.get("input_i"))
+            pre_tp = float(pre.get("input_tp"))
+        except (TypeError, ValueError):
+            pre_i, pre_tp = None, None
+        norm_db = 0.0
+        if pre_i is not None and math.isfinite(pre_i):
+            norm_db = lufs - pre_i
+            if pre_tp is not None and math.isfinite(pre_tp) and pre_tp + norm_db > tp:
+                # 增益受真峰值上限约束：宁可响度差一点也不削真峰
+                capped = tp - pre_tp
+                print(f"  ⚠ 真峰值受限：增益从 {norm_db:+.2f} dB 压到 {capped:+.2f} dB"
+                      f"（混音实测 TP {pre_tp:+.2f} dBTP，上限 {tp:+.2f}）")
+                norm_db = capped
+            print(f"  归一化增益 {norm_db:+.2f} dB（混音实测 I={pre_i:+.2f} LUFS → 目标 {lufs:+.2f}）")
+        else:
+            print("  ⚠ 量不出混音响度 → 不做归一化（保持原电平）")
+
+        # 第 2 趟：加增益 + 兜底限幅，输出交付件
+        fc += (f"volume={norm_db:.3f}dB,"
                f"alimiter=limit={10 ** ((tp - 1.2) / 20):.4f}:level=disabled[aout]")
 
         r = run(inputs +

@@ -83,7 +83,7 @@ mcode-tools connector call connector__matrix__batch_text_to_music --args-file re
 | VAD attack / release | 30 ms / 350 ms | attack 快，避免盖住台词头；release 慢，避免音乐断断续续 |
 | 侧链阈值（仅 sidechain 模式） | 0.012 | 只在人声真正出声时压；**sidechain 模式只用于几乎没有环境音的素材** |
 | 压缩比（仅 sidechain 模式） | 12:1 | 压得够但不抽 |
-| 归一化 | `loudnorm I=-16 LUFS, TP=-1.5 dBTP, LRA=11` | 短剧网络播放通用响度；TP 留 1.5 dB 防削波 |
+| 归一化 | **两趟**：先量后压（静态增益 = 目标 − 实测） | 单趟 loudnorm 在动态范围大的整集上会欠归一化 3—5 LU（见 incidents 5.10） |
 | 淡入 / 淡出 | 0.6 s / 1.2 s | 避免音乐突兀起落 |
 
 ### ★ duck 驱动方式：为什么默认是 VAD 而不是整轨侧链
@@ -112,6 +112,27 @@ mcode-tools connector call connector__matrix__batch_text_to_music --args-file re
 >
 > 附带修掉的两个 bug：`_read_wav` 把总样本数当帧数（切片少了一半 → duck 层只写了一半时长）；
 > duck 包络最初写成「整个语音区间线性下降」，实际只在区间前半段压满 → ② 只有 0.5 dB。
+
+
+### ★ 响度归一化必须两趟（先量后压）
+
+单趟 `loudnorm` 只能走**动态模式**（无法预先知道整段内容），增益随内容起伏：
+台词稀疏 + 大段静音的整集会被它压低好几个 LU。实测第05集：
+单趟输出 **-19.89 LUFS**（目标 -16±1）→ 判据④不过 → 整集交付件退回「未配乐」版本。
+
+现在的做法（`scripts/mix-bgm.py` 内置）：
+
+1. **第 1 趟**：把混好的音轨渲成 wav（amix + 淡入淡出，不带 loudnorm），
+   用 loudnorm 量出真实 `input_i` / `input_tp`。
+2. **第 2 趟**：按**静态增益**归一化（增益 = 目标 − 实测）。
+   增益受真峰值上限约束：实测 TP + 增益 > 上限就压到上限并打印，不削真峰；
+   末尾 `alimiter` 兜底削峰。
+
+实测第06集：混音实测 -15.35 LUFS → 增益 -0.65 dB → 输出 **-15.91 LUFS / -2.67 dBTP**，
+四项判据全过。
+
+> ★ 判据④单独不过时，先查是不是还在用单趟 loudnorm，而不是去动 BGM 增益或 duck 参数
+> ——那两项只影响①②③。
 
 
 ## 混音位置（关键，写错就判据失效）
