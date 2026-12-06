@@ -60,6 +60,15 @@ Node 24 的 `import()` 收 `D:/...` 绝对路径要转 `file://` URL，直接给
   处置：**必须重启 ComfyUI 进程**（线程死了，进程内救不回来）→ **内存队列会全部丢失** → 重新提交所有任务。
   ★ 健康检查不能只看「进程在不在、端口通不通」，要看 **running 是否在变**。
   详见 **references/incidents.md 5.6**。
+- ★★ **长驻服务（ComfyUI）绝不能挂在有时限的后台任务里**：
+  本地后台任务有 **1 小时硬上限（maxRunMs）**，到点会把任务连同**子进程树**一起杀掉 ——
+  挂在里面跑的 ComfyUI 会一起死：8188 断、正在渲的镜中断、**内存队列里所有待渲任务蒸发**。
+  正确姿势是**脱离式启动**：
+  `Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','<start-comfyui.ps1>' -WindowStyle Hidden -RedirectStandardOutput '<log>' -RedirectStandardError '<log>'`
+  —— 服务生命周期与任务生命周期解耦。
+  ★ 重启 ComfyUI 后**内存队列必然为空**，除了按缺镜清单重提，
+  还要**显式重提「被杀中断的那一镜」**：缺镜扫描只看「出片目录里有没有这一镜的文件」，
+  有旧版本就不算缺 → **新提示词会静默漏渲**。详见 **references/incidents.md 5.7**。
 - **ComfyUI 进程不在**（关机 / 休眠后）→ 8188 连不上，报 `ECONNREFUSED`。
   幂等重启要走 **PowerShell 脚本**：`run_intel_gpu.bat` 里是 cmd 语法且末尾有 `pause`，不能直接跑；
   环境变量（`OMNIXPU_ENABLE=1`、`OMNI_IMAGE_XPU_TARGET=bmg`、`OMNI_ATTN_BACKEND=cute`、
