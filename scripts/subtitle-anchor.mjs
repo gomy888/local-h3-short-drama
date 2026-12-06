@@ -175,6 +175,29 @@ function cut(file, st, en, out) {
   return out;
 }
 
+// ---------- 镜时长：必须探测成片文件，不能假设每镜 10s ----------
+// 2026-12-06 实测 ep04：E04-04 后期剪掉开头 12 帧后长 9.5s，
+// 而镜起点用 shotIdx*10 算 → 后面所有镜的时间基准偏 0.5s
+// → 报「字幕起点偏 -0.5s」「字幕里没有这一句」两类假错（真实字幕都在）。
+// 只要有任何一镜不是 10s（片头修剪、后期剪帧、重渲时长差），这套假设就会失效。
+const durCache = new Map();
+function shotDur(file) {
+  if (durCache.has(file)) return durCache.get(file);
+  let d = 10;
+  const parse = (txt) => {
+    const m = /Duration: (\d+):(\d+):(\d+\.\d+)/.exec(String(txt ?? ''));
+    return m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : null;
+  };
+  try {
+    const r = execFileSync(FF, ['-i', file], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 24 });
+    d = parse(r) ?? d;
+  } catch (e) {
+    d = parse(e.stderr) ?? d;   // ffmpeg -i 没有输出文件时退出码非 0，Duration 在 stderr 里
+  }
+  durCache.set(file, d);
+  return d;
+}
+
 function softVad(file) {
   const r = spawnSync(PY, [SOFT_VAD, file], { encoding: 'utf8', maxBuffer: 1 << 26 });
   const out = [];
@@ -531,6 +554,22 @@ function run() {
     const segs = all.filter((s) => s.segment.startsWith(`E${key}-`));
     console.log(`\n=== 第${key}集 ===`);
 
+    // 镜起点表：按成片文件**实际时长**累加（不能假设每镜 10s）
+    const segDur = [];
+    const segStart = [];
+    {
+      let acc = 0;
+      for (const s of segs) {
+        segStart.push(acc);
+        const fs2 = fs.existsSync(epDir)
+          ? fs.readdirSync(epDir).filter((f) => f.startsWith(s.segment + '_') && f.endsWith('.mp4')).sort()
+          : [];
+        const d = fs2.length ? shotDur(path.join(epDir, fs2[0])) : 10;
+        segDur.push(d);
+        acc += d;
+      }
+    }
+
     for (const s of segs) {
       const lines = [...s.prompt.matchAll(/<d>\[Chinese\]\s*([\s\S]*?)<\/d>/g)].map((m) => m[1].trim());
       if (!lines.length) continue;
@@ -539,22 +578,23 @@ function run() {
       if (!files.length) { console.log(`  ${s.segment} ✗ 成片里没有这一镜`); continue; }
       const file = path.join(epDir, files[0]);
       const shotIdx = segs.findIndex((x) => x.segment === s.segment);
-      const shotStart = shotIdx * 10;
-      const mine = srt.filter((e) => e.start >= shotStart - 0.01 && e.start < shotStart + 10);
+      const shotStart = segStart[shotIdx] ?? shotIdx * 10;
+      const shotLen = segDur[shotIdx] || 10;
+      const mine = srt.filter((e) => e.start >= shotStart - 0.01 && e.start < shotStart + shotLen);
 
       // 软 VAD → 稳定语音突发
       const bursts = softVad(file).filter((b) => b.dur >= BURST_MIN_DUR && b.stab >= BURST_MIN_STAB);
 
       // 逐突发 ASR（与句无关，只切一次）
       const burstAsr = bursts.map((b) => {
-        const st = Math.max(0, b.s - PAD), en = Math.min(10, b.e + PAD);
+        const st = Math.max(0, b.s - PAD), en = Math.min(shotLen, b.e + PAD);
         const t = asrOf(cut(file, st, en, T(`${s.segment}-b${st.toFixed(2)}-${en.toFixed(2)}.mp3`)),
           `${path.basename(file)}|b${st.toFixed(2)}-${en.toFixed(2)}`);
         return { ...b, asr: t };
       });
 
       // 整镜 ASR
-      const fullAsr = asrOf(cut(file, 0, 10, T(`${s.segment}-full.mp3`)), `${path.basename(file)}|full`);
+      const fullAsr = asrOf(cut(file, 0, shotLen, T(`${s.segment}-full.mp3`)), `${path.basename(file)}|full`);
 
       // 按句单调分配实测落点
       const located = entries.map(() => ({ ok: false, win: [], mode: 'burst' }));
@@ -569,13 +609,13 @@ function run() {
           if (!hits.length) {
             // 2s 滑窗兜底（粗定位）
             let best = null;
-            for (let t = 0; t + 2.0 <= 10.001; t += 0.5) {
+            for (let t = 0; t + 2.0 <= shotLen + 0.001; t += 0.5) {
               const a = asrOf(cut(file, t, t + 2.0, T(`${s.segment}-sw${t}.toFixed(1)}.mp3`)), `${path.basename(file)}|sw${t.toFixed(1)}`);
               const v = simPy(line, a);
               if (!best || v.cover > best.v) best = { v: v.cover, a, t };
             }
             if (best && best.v >= SIM_ASSIGN) {
-              const st = Math.max(0, best.t), en = Math.min(10, best.t + 2.0);
+              const st = Math.max(0, best.t), en = Math.min(shotLen, best.t + 2.0);
               hits.push({ s: st, e: en, v: best.v, mode: 'slide' });
             }
           }
